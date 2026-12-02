@@ -18,6 +18,7 @@
     "delenv",
     "fastapi",
     "newkeys",
+    "npmjs",
     "nvmrc",
     "pathlib",
     "pypa",
