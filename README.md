@@ -4,6 +4,12 @@
 
 This project utilizes JSON Web Tokens (JWT) for authentication and authorization. It includes key management using `jose` and middleware functions to handle role-based and permission-based access control.
 
+### Node version and module format (0.2.0)
+
+The library needs Node 20.19 or later (`engines`). It is published as CommonJS only (`dist/index.js`), the file that `main` names. It loads `jose` 6, an ES module, with `require`, which Node runs without a flag only from 20.19 (and 22.12 in the 22 line). An older Node stops at startup with `ERR_REQUIRE_ESM`.
+
+Up to 0.1.1, the package also held an ES module copy (`dist/index.mjs`). No field of `package.json` pointed to it, so Node and the bundlers always loaded the CommonJS file, from `import` as from `require`: removing it changes nothing for a service.
+
 ### Python package
 
 The Python services (FastAPI, such as `vms_projects`) verify the same session tokens with the Python package [`variamos-security`](https://pypi.org/project/variamos-security/), whose source is in [`python/`](python/README.md). A change to the claims of the tokens must be made in both, and the tests of `python/` check a token signed by this library.
@@ -51,7 +57,7 @@ An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: s
 
 `validateToken` still returns an expired token, so the admin service can refresh it. Its signature, issuer and audience are checked as for any other token. `validateSession` refuses it.
 
-### Reading the session token (after 0.1.1)
+### Reading the session token (0.2.0)
 
 `isAuthenticated`, `hasRoles` and `hasPermissions` read the same tokens as the Python package, in the same order (`contract/token-reading.json`, played by the tests of both):
 
@@ -59,14 +65,14 @@ An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: s
 - **Bearer scheme**: the header must start with `Bearer`, in any case, followed by the token (`bearerToken`). A header without it, such as the token alone, gives no token.
 - **Clock tolerance**: `validateSession` accepts a token up to 30 seconds after its expiry, for the clock difference between services. `isSessionExpired(exp)` has no tolerance, so the issuer refreshes a token as soon as it expires; `isSessionExpired(exp, seconds)` applies one.
 
-### Shape of the session token and keys at startup (after 0.1.1)
+### Shape of the session token and keys at startup (0.2.0)
 
 - **Shape**: a genuine token (signed by the platform key) is a session only with the claims of one, as in the Python package (`contract/token-shape.json`, played by the tests of both): `sub` a non-empty string; `name`, `userName` and `email` strings; `roles` and `permissions` lists of strings, which may be absent; `iss` a string and `aud` a string or a list of strings, which may be absent. Any other token answers 401 (`sessionInfoOf`). Before, a token without `sub` passed with `req.user.id` undefined. A session without roles or permissions answers 403 to `hasRoles` and `hasPermissions`.
 - **Logs**: a refused token logs the error code of jose (`JWT refused: ERR_JWS_SIGNATURE_VERIFICATION_FAILED`) or the names of the claims that are not those of a session, never the token or the values of its claims.
 - **Keys**: `initKeyStore` rejects when a key variable is set but its file is missing, unreadable or not a key, and when neither variable is set. Await it before the service listens and stop on a rejection: a service without a key answers 401 to everyone.
 - **Types**: `req.user` is optional, as other libraries (Passport) declare it.
 
-### Error answers (after 0.1.1)
+### Error answers (0.2.0)
 
 Every error of `isAuthenticated`, `hasRoles` and `hasPermissions` has one body, the same as the Python package (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no other field.
 
@@ -78,7 +84,7 @@ Every error of `isAuthenticated`, `hasRoles` and `hasPermissions` has one body, 
 
 - A client decides on the HTTP status, or on `errorCode`, which is the same number. The codes in letters (`"UNAUTHORIZED_ACCESS"`, `"FORBIDDEN"`) belong to the routes of `variamos_ms_admin`, not to these guards. Show `message` to the user; its words may change.
 - An error that `isAuthenticated` did not expect answers 500, as in the other guards; it answered 401 before, which signed the user out for a failure of the service.
-- Kept for one version, beside these fields: the 500 of `hasRoles` and `hasPermissions` still holds `errorMessage`, its whole body up to 0.1.1.
+- Kept for one version, beside these fields: the 500 of `hasRoles` and `hasPermissions` still holds `errorMessage`, its whole body up to 0.1.1. It is removed in the version after 0.2.0.
 
 Ensure that these environment variables are set in your environment or in a `.env` file if you are using a package like `dotenv` to manage environment variables.
 
@@ -99,7 +105,7 @@ VARIAMOS_JWT_EXP_IN_SECONDS=900
 
 ## Development
 
-Requires Node 26 (`.nvmrc`, `.mise.toml`). `npm install` sets up the Git hooks: Biome and cspell on the staged files before a commit, the conventional commit format, and typecheck, lint and tests before a push. The CI runs the same commands on every pull request; the package is published to npm by hand.
+Requires Node 26 (`.nvmrc`, `.mise.toml`). `npm install` sets up the Git hooks: Biome and cspell on the staged files before a commit, the conventional commit format, and typecheck, lint and tests before a push. The CI runs the same commands on every pull request, and loads the built package on Node 20.19, the oldest version `engines` allows. A release is published by GitHub Actions (see [Release](#release)).
 
 ```sh
 npm ci
@@ -113,6 +119,16 @@ npm run check-package   # what npm pack would publish, then publint
 ```
 
 `npm run format` formats the code with Biome.
+
+## Release
+
+A release is published to npm by GitHub Actions, with trusted publishing: npm trusts the workflow `publish-npm.yml` of this repository in the `npm` environment, so no token is stored, and the package carries its provenance (the commit and the workflow that built it).
+
+1. Raise `version` in `package.json` (`npm version X.Y.Z --no-git-tag-version`) in a pull request, and merge it.
+2. Push the tag `vX.Y.Z` on that commit of `main`: the workflow checks that the commit is on `main` and that the tag matches the version, runs the checks, builds the package and waits for an approval in the `npm` environment.
+3. Once approved, the version is on npm with its provenance (`npm view @variamosple/variamos-security dist.attestations`).
+
+Settings on npmjs.com (package `@variamosple/variamos-security`, Settings, Trusted publishing): GitHub Actions, organization `variamosple`, repository `variamos_security`, workflow `publish-npm.yml`, environment `npm`. The Python package has its own tag and workflow ([python/README.md](python/README.md#release)).
 
 ## Key Management
 

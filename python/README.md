@@ -10,6 +10,8 @@ Install it from PyPI, with the FastAPI helpers (`is_authenticated`, `has_roles`,
 pip install "variamos-security[fastapi]"
 ```
 
+Since 0.1.0, it installs `python-jose[cryptography]` 3.4.0 or later: the versions before 3.4.0 have two security advisories, and the `cryptography` extra verifies the tokens with the `cryptography` backend instead of pure Python. A service that pins `python-jose` must allow 3.4.0 or later.
+
 ## Session tokens signed by variamos_ms_admin (0.0.3)
 
 `variamos_ms_admin` signs the session tokens with the Node library of this repository (`@variamosple/variamos-security`). Since its 0.0.17, a token carries:
@@ -38,7 +40,7 @@ The verifier follows the rules of the Node library:
 
 `create_jwt(user, host)` signs as the Node library does: the issuer, and `aud: ["variamos-platform", host]`, or `"variamos-platform"` without host. Given the `aud` of a token being refreshed, it keeps the host.
 
-## Error answers (after 0.0.5)
+## Error answers (0.1.0)
 
 With `variamos_security_exception_handler`, every error of `is_authenticated`, `has_roles` and `has_permissions` has one body, the same as the Node library (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no empty field.
 
@@ -48,7 +50,7 @@ With `variamos_security_exception_handler`, every error of `is_authenticated`, `
 | 403 | A valid session without the rights | `{"errorCode": 403, "message": "Access denied, not enough permissions."}` |
 | 500 | An error the guard did not expect | `{"errorCode": 500, "message": "Internal server error"}` |
 
-- Up to 0.0.5, the body was `{"error": {...}}`: a client that read `response.data.message` found nothing. The former body stays under `error`, empty fields as `null`, for one version: read the fields at the root.
+- Up to 0.0.5, the body was `{"error": {...}}`: a client that read `response.data.message` found nothing. The former body stays under `error`, empty fields as `null`, for one version: it is removed in the version after 0.1.0. Read the fields at the root.
 - An error that `is_authenticated` did not expect answers 500 in this body, as in the other guards; it escaped to FastAPI before.
 
 ## Configuration

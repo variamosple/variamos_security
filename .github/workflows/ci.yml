@@ -1,9 +1,11 @@
 name: Library CI
 
-# The library is published to npm by hand: every pull request and every
-# push to main runs the shared checks of the organization (types, lint,
+# The library is published to npm by publish-npm.yml: every pull request and
+# every push to main runs the shared checks of the organization (types, lint,
 # spelling, unused code, tests, build, package contents):
 # https://github.com/variamosple/.github/blob/main/.github/workflows/npm-package-ci.yml
+# The built package is also loaded on Node 20.19, the oldest version that
+# "engines" allows.
 #
 # The Python package of python/ (PyPI, published by publish-python.yml) is
 # tested on the oldest Python its consumers run (3.9, vms_projects) and on
@@ -25,6 +27,49 @@ permissions:
 jobs:
   checks:
     uses: variamosple/.github/.github/workflows/npm-package-ci.yml@v1
+
+  # jose 6 is an ES module that the CommonJS build loads with require: Node
+  # runs that without a flag from 20.19 only. The package is built with the
+  # Node of .nvmrc, then loaded by require and by import (cjs-module-lexer
+  # must find the named exports) on the oldest Node of "engines".
+  node-min:
+    name: node (oldest of engines)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Build the library
+        run: npm ci --ignore-scripts && npm run build
+
+      - name: Set up the oldest Node of engines
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20.19.0'
+
+      - name: Load the package by require and by import
+        run: |
+          node -e "
+            const s = require('./dist/index.js');
+            if (typeof s.initKeyStore !== 'function') process.exit(1);
+            console.log(process.version, 'require: OK');
+          "
+          node --input-type=module -e "
+            import { initKeyStore, isAuthenticated } from './dist/index.js';
+            if (typeof initKeyStore !== 'function') process.exit(1);
+            if (typeof isAuthenticated !== 'function') process.exit(1);
+            console.log(process.version, 'import: OK');
+          "
 
   python:
     name: python (${{ matrix.python-version }})

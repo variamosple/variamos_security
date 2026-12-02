@@ -1,0 +1,108 @@
+name: Publish the npm package
+
+# Publishes @variamosple/variamos-security to npm with trusted publishing:
+# npm trusts this workflow of this repository in the "npm" environment, so no
+# token is stored, and the package carries its provenance (the commit and the
+# workflow that built it). A release starts with the tag vX.Y.Z, pushed on a
+# commit of main whose package.json has version X.Y.Z; the upload then waits
+# for an approval in the "npm" environment.
+#
+# Settings on npmjs.com (package @variamosple/variamos-security, Settings,
+# Trusted publishing): GitHub Actions, organization variamosple, repository
+# variamos_security, workflow publish-npm.yml, environment npm.
+#
+# The Python package has its own tags (python-v*) and workflow
+# (publish-python.yml).
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Check that the tag matches the version of package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "Tag $TAG, version $version"
+          test "$TAG" = "v$version"
+
+      # The CI of main ran every check; these are the ones the package
+      # depends on
+      - name: Check, test and build
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          npm run build
+          npm run check-package
+
+      - name: Pack the package
+        run: npm pack --ignore-scripts --pack-destination npm-dist
+
+      - name: Keep the package for the upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-dist
+          path: npm-dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@variamosple/variamos-security
+    permissions:
+      # The OpenID Connect token that npm trusts, also used to sign the
+      # provenance
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # npm 11.5.1 or later publishes with trusted publishing
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+
+      - name: Fetch the package
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-dist
+          path: npm-dist/
+
+      - name: Publish to npm
+        run: npm publish npm-dist/*.tgz --access public --provenance
