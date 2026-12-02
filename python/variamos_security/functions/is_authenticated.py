@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import List, Optional
 from datetime import datetime, timezone
 from jose import jwt, JWTError
@@ -21,12 +22,26 @@ logger = logging.getLogger(__name__)
 
 _SESSION_ERROR = "Error on session validation, please try again."
 
-def get_token(request: Request) -> str:
-    if "authToken" in request.cookies:
-        return request.cookies["authToken"]
+# The scheme of an Authorization header is case-insensitive (RFC 9110)
+_BEARER = re.compile(r"^Bearer +(\S+)\s*$", re.IGNORECASE)
 
-    token = request.headers.get("Authorization")
-    return "" if not token else token.replace("Bearer ", "")
+
+def bearer_token(header: Optional[str]) -> str:
+    """
+    The token of an "Authorization: Bearer <token>" header, whatever the case
+    of the scheme, or an empty string when the header does not start with it.
+    """
+    match = _BEARER.match(header) if header else None
+    return match.group(1) if match else ""
+
+
+
+def get_token(request: Request) -> str:
+    """
+    The session token of a request: the authToken cookie, otherwise the
+    Authorization: Bearer header. The guards read both tokens (get_tokens).
+    """
+    return request.cookies.get("authToken") or bearer_token(request.headers.get("Authorization"))
 
 
 
@@ -41,8 +56,7 @@ def get_tokens(request: Request) -> List[str]:
     if cookie:
         tokens.append(cookie)
 
-    header = request.headers.get("Authorization")
-    header_token = header.replace("Bearer ", "") if header else ""
+    header_token = bearer_token(request.headers.get("Authorization"))
     if header_token and header_token not in tokens:
         tokens.append(header_token)
 
@@ -66,8 +80,17 @@ def first_valid(tokens: List[str], validate) -> ResponseModel:
 
 
 
-def is_session_expired(expiration_date_in_seconds: Optional[int]) -> bool:
-    return not expiration_date_in_seconds or datetime.now(timezone.utc).timestamp() > expiration_date_in_seconds
+def is_session_expired(expiration_date_in_seconds: Optional[int], tolerance_seconds: int = 0) -> bool:
+    """
+    Whether the session has expired, tolerance_seconds after its date for the
+    clock difference between services: none by default, so the issuer
+    refreshes a token as soon as it expires. validate_session gives
+    JWT_CLOCK_TOLERANCE_SECONDS.
+    """
+    return (
+        not expiration_date_in_seconds
+        or datetime.now(timezone.utc).timestamp() > expiration_date_in_seconds + tolerance_seconds
+    )
 
 
 
@@ -146,7 +169,7 @@ def validate_session(token: Optional[str]) -> ResponseModel[SessionInfo]:
 
     if validation_response.errorCode:
         return validation_response
-    elif is_session_expired(validation_response.data.exp):
+    elif is_session_expired(validation_response.data.exp, JWT_CLOCK_TOLERANCE_SECONDS):
         return ResponseModel().with_error(401, "Your session has expired, please log in again.")
 
     return validation_response
