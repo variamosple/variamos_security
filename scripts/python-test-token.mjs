@@ -4,7 +4,8 @@
 // of the test alone, whose private key is written to a temporary folder of
 // its own and removed once read. Prints on stdout
 // {"publicKey": ..., "tokens": {"session": ..., "otherIssuer": ...,
-// "otherAudience": ...}}.
+// "otherAudience": ..., "expired": ...}}; "expired" is signed with the clock
+// an hour back, so it expired 45 minutes ago.
 //
 //   npm run build && node scripts/python-test-token.mjs
 
@@ -43,10 +44,21 @@ try {
     process.env.VARIAMOS_JWT_AUDIENCE = claims.audience ?? "";
     return createJwt(user, "app.variamos.com");
   };
+  // createJwt reads the clock of Date.now
+  const signedAnHourAgo = async (sign) => {
+    const realNow = Date.now;
+    Date.now = () => realNow() - 3600 * 1000;
+    try {
+      return await sign();
+    } finally {
+      Date.now = realNow;
+    }
+  };
   const tokens = {
     session: await signedWith({}),
     otherIssuer: await signedWith({ issuer: "another-issuer" }),
     otherAudience: await signedWith({ audience: "another-platform" }),
+    expired: await signedAnHourAgo(() => signedWith({})),
   };
   process.stdout.write(JSON.stringify({ publicKey, tokens }));
 } finally {

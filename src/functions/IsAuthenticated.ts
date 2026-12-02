@@ -11,25 +11,86 @@ import {
 import { ResponseModel, type SessionInfo } from "../types";
 import { sessionInfoToSessionUser } from "./Mappers";
 
-export const getToken = (request: Request): string => {
-  if (request.cookies.authToken) {
-    return request.cookies.authToken;
+// The scheme of an Authorization header is case-insensitive (RFC 9110)
+const BEARER = /^Bearer +(\S+)\s*$/i;
+
+/**
+ * The token of an `Authorization: Bearer <token>` header, whatever the case
+ * of the scheme, or an empty string when the header does not start with it.
+ */
+export const bearerToken = (header?: string): string =>
+  header?.match(BEARER)?.[1] ?? "";
+
+// A service without cookie-parser has no request.cookies
+const cookieToken = (request: Request): string =>
+  request.cookies?.authToken || "";
+
+/**
+ * The session token of a request: the `authToken` cookie, otherwise the
+ * `Authorization: Bearer` header. The guards read both tokens (`getTokens`).
+ */
+export const getToken = (request: Request): string =>
+  cookieToken(request) || bearerToken(request.headers.authorization);
+
+/**
+ * The session tokens a request carries, the cookie first, then the
+ * `Authorization` header when it holds another one: a stale cookie must not
+ * hide a valid header. At least one entry, empty without any token. As
+ * `get_tokens` in the Python package.
+ */
+export const getTokens = (request: Request): string[] => {
+  const tokens: string[] = [];
+  const cookie = cookieToken(request);
+  if (cookie) {
+    tokens.push(cookie);
   }
 
-  const token = request.headers.authorization;
+  const header = bearerToken(request.headers.authorization);
+  if (header && !tokens.includes(header)) {
+    tokens.push(header);
+  }
 
-  return !token ? "" : token.replace("Bearer ", "");
+  return tokens.length > 0 ? tokens : [""];
+};
+
+/**
+ * The answer of `validate` for the first token it does not refuse as
+ * unauthenticated (401), or its answer for the last one. A valid token
+ * without the permission (403) ends the search: the next token is not tried
+ * to gain rights. As `first_valid` in the Python package.
+ */
+export const firstValid = async <Answer extends { errorCode?: number }>(
+  tokens: string[],
+  validate: (token: string) => Promise<Answer>,
+): Promise<Answer> => {
+  const [first = "", ...others] = tokens;
+  let answer = await validate(first);
+  for (const token of others) {
+    if (answer.errorCode !== 401) {
+      return answer;
+    }
+    answer = await validate(token);
+  }
+  return answer;
 };
 
 /**
  * Checks if the session has expired.
  *
  * @param {number} [expirationDateInSeconds] - The expiration date of the session in seconds.
+ * @param {number} [toleranceSeconds] - How long after that date the session
+ *   still counts, for the clock difference between services: none by
+ *   default, so the issuer refreshes a token as soon as it expires.
+ *   `validateSession` gives `JWT_CLOCK_TOLERANCE_SECONDS`.
  * @returns {boolean} - `true` if the session has expired; otherwise, `false`.
  */
-export const isSessionExpired = (expirationDateInSeconds?: number): boolean => {
+export const isSessionExpired = (
+  expirationDateInSeconds?: number,
+  toleranceSeconds = 0,
+): boolean => {
   return (
-    !expirationDateInSeconds || Date.now() > expirationDateInSeconds * 1000
+    !expirationDateInSeconds ||
+    Date.now() > (expirationDateInSeconds + toleranceSeconds) * 1000
   );
 };
 
@@ -124,7 +185,9 @@ export const validateSession = async (
   if (validationResponse.errorCode) {
     return validationResponse;
   }
-  if (isSessionExpired(validationResponse.data?.exp)) {
+  if (
+    isSessionExpired(validationResponse.data?.exp, JWT_CLOCK_TOLERANCE_SECONDS)
+  ) {
     return new ResponseModel<SessionInfo>().withError(
       401,
       "Your session has expired, please log in again.",
@@ -137,7 +200,7 @@ export const validateSession = async (
 /**
  * Middleware function to authenticate a request by validating the JWT token and attaching user information.
  *
- * @param {Request} request - The Express request object. The JWT token should be in cookies, and the middleware will attach the decoded user information to the request object.
+ * @param {Request} request - The Express request object. The session token is read from the `authToken` cookie, then from the `Authorization: Bearer` header when the cookie is refused (`getTokens`); the middleware attaches the decoded user information to the request object.
  * @param {Response} response - The Express response object, used to send responses to the client.
  * @param {NextFunction} next - The Express next function, used to pass control to the next middleware or route handler.
  *
@@ -157,7 +220,10 @@ export const isAuthenticated = async (
   next: NextFunction,
 ) => {
   try {
-    const validationResponse = await validateSession(getToken(request));
+    const validationResponse = await firstValid(
+      getTokens(request),
+      validateSession,
+    );
 
     if (validationResponse.errorCode) {
       return response

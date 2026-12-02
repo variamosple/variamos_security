@@ -33,7 +33,8 @@ The verifier follows the rules of the Node library:
 | `enforce` | The token is refused with a 401 (`JWT refused: ...`). |
 
 - **Session fields**: a genuine token without the fields of a session (`sub`, `name`, `userName`, `email`), or with a field of the wrong type, is refused with a 401, not a 500. The log names the fields, never their values.
-- **Cookie and header**: the `authToken` cookie is read first. When it is refused as unauthenticated (expired, invalid), the `Authorization: Bearer` header is tried. A valid cookie without the permission answers 403: the header is not tried to gain rights.
+- **Cookie and header**: the `authToken` cookie is read first. When it is refused as unauthenticated (expired, invalid), the `Authorization: Bearer` header is tried. A valid cookie without the permission answers 403: the header is not tried to gain rights. The header must start with `Bearer`, in any case, followed by the token (`bearer_token`); the token alone gives no token. The Node library reads the same way (`contract/token-reading.json`, played by the tests of both).
+- **Clock tolerance**: `validate_session` accepts a token up to 30 seconds after its expiry, for the clock difference between services. `is_session_expired(exp)` has no tolerance, so the issuer refreshes a token as soon as it expires; `is_session_expired(exp, seconds)` applies one.
 
 `create_jwt(user, host)` signs as the Node library does: the issuer, and `aud: ["variamos-platform", host]`, or `"variamos-platform"` without host. Given the `aud` of a token being refreshed, it keeps the host.
 

@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { ResponseModel, type SessionInfo } from "../types";
-import { getToken, validateSession } from "./IsAuthenticated";
+import { firstValid, getTokens, validateSession } from "./IsAuthenticated";
 import { sessionInfoToSessionUser } from "./Mappers";
 
 /**
@@ -65,7 +65,7 @@ export const validateRolesAndPermissions = async (
  *  - Responds with a `500 Internal Server Error` status and an error message if an error occurs during role or permission checking.
 
  *
- * @param {Request} request - The Express request object. Expected to contain a JWT token in cookies.
+ * @param {Request} request - The Express request object. The session token is read from the `authToken` cookie, then from the `Authorization: Bearer` header when the cookie is refused as unauthenticated; a 403 ends the search (`getTokens`, `firstValid`).
  * @param {Response} response - The Express response object, used to send responses to the client.
  * @param {NextFunction} next - The Express next function, used to pass control to the next middleware or route handler.
  *
@@ -75,10 +75,8 @@ export const hasPermissions =
   (permissions: string[] = [], roles: string[] = []) =>
   async (request: Request, response: Response, next: NextFunction) => {
     try {
-      const validationResponse = await validateRolesAndPermissions(
-        getToken(request),
-        permissions,
-        roles,
+      const validationResponse = await firstValid(getTokens(request), (token) =>
+        validateRolesAndPermissions(token, permissions, roles),
       );
 
       if (validationResponse.errorCode) {

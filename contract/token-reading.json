@@ -1,0 +1,87 @@
+{
+  "description": "Which session token a guard reads when a request carries a cookie, an Authorization header or both, and with which status it answers. The Node tests (src/functions/TokenReading.test.ts) and the Python tests (python/tests/test_token_reading.py) play every case against their own guards. Tokens: valid (role Developer, permission projects::query), notPermitted (role Guest, permission my-account::query), expired (an hour ago), recentlyExpired (10 s ago, within the clock tolerance of 30 s), lateExpired (60 s ago), garbage (not a token). In a header, {name} stands for that token. Guards: authenticated (isAuthenticated), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
+  "cases": [
+    {
+      "name": "a valid cookie",
+      "cookie": "valid",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "a valid header",
+      "authorization": "Bearer {valid}",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "an expired cookie does not hide a valid header",
+      "cookie": "expired",
+      "authorization": "Bearer {valid}",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "a cookie that is not a token does not hide a valid header",
+      "cookie": "garbage",
+      "authorization": "Bearer {valid}",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "an expired cookie without header",
+      "cookie": "expired",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "a cookie that is not a token, without header",
+      "cookie": "garbage",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "a valid cookie without the rights: the header is not tried to gain them",
+      "cookie": "notPermitted",
+      "authorization": "Bearer {valid}",
+      "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+    },
+    {
+      "name": "a valid header without the rights",
+      "authorization": "Bearer {notPermitted}",
+      "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+    },
+    {
+      "name": "the scheme in lower case",
+      "authorization": "bearer {valid}",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "the scheme in capitals, followed by several spaces",
+      "authorization": "BEARER   {valid}",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "a token without the Bearer scheme",
+      "authorization": "{valid}",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "Bearer elsewhere than at the start",
+      "authorization": "Basic Bearer {valid}",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "the Bearer scheme without a token",
+      "authorization": "Bearer ",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "a token expired within the clock tolerance",
+      "authorization": "Bearer {recentlyExpired}",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "a token expired beyond the clock tolerance",
+      "authorization": "Bearer {lateExpired}",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "no token",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    }
+  ]
+}

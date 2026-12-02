@@ -51,6 +51,14 @@ An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: s
 
 `validateToken` still returns an expired token, so the admin service can refresh it. Its signature, issuer and audience are checked as for any other token. `validateSession` refuses it.
 
+### Reading the session token (after 0.1.1)
+
+`isAuthenticated`, `hasRoles` and `hasPermissions` read the same tokens as the Python package, in the same order (`contract/token-reading.json`, played by the tests of both):
+
+- **Cookie, then header**: the `authToken` cookie is tried first. When it is refused as unauthenticated (expired, invalid), the `Authorization: Bearer` header is tried (`getTokens`, `firstValid`). A valid cookie without the permission answers 403: the header is not tried to gain rights. Before, a stale cookie hid a valid header. `getToken` still returns one token, the cookie first.
+- **Bearer scheme**: the header must start with `Bearer`, in any case, followed by the token (`bearerToken`). A header without it, such as the token alone, gives no token.
+- **Clock tolerance**: `validateSession` accepts a token up to 30 seconds after its expiry, for the clock difference between services. `isSessionExpired(exp)` has no tolerance, so the issuer refreshes a token as soon as it expires; `isSessionExpired(exp, seconds)` applies one.
+
 Ensure that these environment variables are set in your environment or in a `.env` file if you are using a package like `dotenv` to manage environment variables.
 
 ### Example `.env` File

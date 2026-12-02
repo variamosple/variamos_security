@@ -65,3 +65,18 @@ def test_refuses_a_node_token_without_the_permission(node_keys):
     )
 
     assert response.status_code == 403
+
+
+def test_reads_the_node_header_when_the_node_cookie_is_stale(node_tokens):
+    # The case of SEC-01 with tokens of the Node issuer: the guards of both
+    # libraries read the header (contract/token-reading.json)
+    client = _app("projects::query")
+    client.cookies.set("authToken", node_tokens["expired"])
+
+    stale_alone = client.get("/projects")
+    with_header = client.get(
+        "/projects", headers={"Authorization": f"bearer {node_tokens['session']}"}
+    )
+
+    assert stale_alone.status_code == 401
+    assert with_header.status_code == 200
