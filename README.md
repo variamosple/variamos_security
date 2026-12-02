@@ -122,13 +122,14 @@ npm run check-package   # what npm pack would publish, then publint
 
 ## Release
 
-A release is published to npm by GitHub Actions, with trusted publishing: npm trusts the workflow `publish-npm.yml` of this repository in the `npm` environment, so no token is stored, and the package carries its provenance (the commit and the workflow that built it).
+A release is staged on npm by GitHub Actions, with trusted publishing: npm trusts the workflow `publish-npm.yml` of this repository in the `npm` environment, so no token is stored, and the package carries its provenance (the commit and the workflow that built it). The workflow cannot publish on its own: a maintainer approves the staged version with two-factor authentication.
 
 1. Raise `version` in `package.json` (`npm version X.Y.Z --no-git-tag-version`) in a pull request, and merge it.
 2. Push the tag `vX.Y.Z` on that commit of `main`: the workflow checks that the commit is on `main` and that the tag matches the version, runs the checks, builds the package and waits for an approval in the `npm` environment.
-3. Once approved, the version is on npm with its provenance (`npm view @variamosple/variamos-security dist.attestations`).
+3. Once approved, the workflow stages the version on npm (`npm stage publish`).
+4. A maintainer publishes it: on npmjs.com, Staged Packages, Approve, or `npm stage list` then `npm stage approve STAGE_ID`, with two-factor authentication. The version is then on npm with its provenance (`npm view @variamosple/variamos-security dist.attestations`).
 
-Settings on npmjs.com (package `@variamosple/variamos-security`, Settings, Trusted publishing): GitHub Actions, organization `variamosple`, repository `variamos_security`, workflow `publish-npm.yml`, environment `npm`. The Python package has its own tag and workflow ([python/README.md](python/README.md#release)).
+Settings on npmjs.com (package `@variamosple/variamos-security`, Settings, Trusted publishing): GitHub Actions, organization `variamosple`, repository `variamos_security`, workflow `publish-npm.yml`, environment `npm`, staged publishing allowed and direct publishing (`npm publish`) not allowed. The Python package has its own tag and workflow ([python/README.md](python/README.md#release)).
 
 ## Key Management
 
