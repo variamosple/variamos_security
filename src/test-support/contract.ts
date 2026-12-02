@@ -78,15 +78,30 @@ export const caseHead = (
   };
 };
 
-/** The status a guard answers, 200 when it lets the request through. */
-const statusOf = async (guard: Middleware, request: Request) => {
+/** What a guard did with a request. */
+export interface GuardAnswer {
+  /** 200 when the guard lets the request through. */
+  status: number;
+  /** The body sent, as it goes on the wire (JSON), or undefined. */
+  body: unknown;
+  passed: boolean;
+}
+
+/** Runs a middleware with a fake response, and tells what it answered. */
+export const answerOf = async (
+  guard: Middleware,
+  request: Request,
+): Promise<GuardAnswer> => {
   let status = 0;
+  let body: unknown;
   const fake = {
     status(code: number) {
       status = code;
       return fake;
     },
-    json(_body: unknown) {
+    json(sent: unknown) {
+      // Undefined fields are left out, as Express sends them
+      body = JSON.parse(JSON.stringify(sent));
       return fake;
     },
   };
@@ -94,19 +109,32 @@ const statusOf = async (guard: Middleware, request: Request) => {
   await guard(request, fake as Response, () => {
     passed = true;
   });
-  return passed ? 200 : status;
+  return { status: passed ? 200 : status, body, passed };
+};
+
+/** What every guard answers to the same request. */
+export const answersOf = async (
+  request: () => Request,
+): Promise<Record<Guard, GuardAnswer>> => {
+  const answers = await Promise.all(
+    GUARDS.map(async (guard) => answerOf(guards[guard], request())),
+  );
+  const [authenticated, permission, role] = answers;
+  if (!(authenticated && permission && role)) {
+    throw new Error("A guard gave no answer");
+  }
+  return { authenticated, permission, role };
 };
 
 /** The status of every guard for the same request. */
-export const statusesOf = async (request: () => Request) =>
-  Object.fromEntries(
-    await Promise.all(
-      GUARDS.map(async (guard) => [
-        guard,
-        await statusOf(guards[guard], request()),
-      ]),
-    ),
-  );
+export const statusesOf = async (request: () => Request) => {
+  const answers = await answersOf(request);
+  return {
+    authenticated: answers.authenticated.status,
+    permission: answers.permission.status,
+    role: answers.role.status,
+  };
+};
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 

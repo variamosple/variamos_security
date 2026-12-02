@@ -1,16 +1,18 @@
 import type { NextFunction, Request, Response } from "express";
 import { ResponseModel, type SessionInfo } from "../types";
+import { sendError, sendInternalError } from "./ErrorAnswer";
 import { firstValid, getTokens, validateSession } from "./IsAuthenticated";
 import { sessionInfoToSessionUser } from "./Mappers";
 
 /**
- * Validates if the user associated with the provided token has at least one of the required roles.
+ * Validates the session of a token, then checks that it holds at least one
+ * of `roles`. Without any role given, every session is refused.
  *
  * @param token - The token representing the user's session.
- * @param roles - An array of roles to check against the user's roles.
- * @returns A promise that resolves to a `ResponseModel<SessionInfo>` object.
- *          If the user does not have the required roles, the response will contain an error with a 403 status code.
- *          Otherwise, it will return the validation response from `validateSession`.
+ * @param roles - The roles, one of which the session must hold.
+ * @returns A promise that resolves to a `ResponseModel<SessionInfo>`: the
+ *   answer of `validateSession` (its 401 included), or a 403 when the
+ *   session holds none of the roles.
  */
 export const validateRoles = async (
   token: string,
@@ -33,23 +35,21 @@ export const validateRoles = async (
 };
 
 /**
- * Middleware function to check if a user has the required roles to access a route.
+ * Middleware that lets through a session holding at least one of `roles`.
+ * `hasRoles()` and `hasRoles([])` refuse everyone.
  *
- * @param {string[]} roles - An array of roles that are required to access the route.
- *                          If no roles are provided, the middleware will allow access to users with any roles.
- * @returns {(req: Request, res: Response, next: NextFunction) => Promise<void>} - An Express middleware function that:
- *  - Validates the JWT token from the request using the `validateRoles` function.
- *  - Attaches the decoded user information to the request object.
- *  - Calls `next()` to proceed to the next middleware or route handler if the user has the required roles.
- *  - Responds with a `401 Unauthorized` status and an error message if token validation fails.
- *  - Responds with a `403 Forbidden` status and an error message if the user does not have the required roles.
- *  - Responds with a `500 Internal Server Error` status and an error message if an error occurs during role checking.
+ * The session token is read from the `authToken` cookie, then from the
+ * `Authorization: Bearer` header when the cookie is refused as
+ * unauthenticated; a 403 ends the search (`getTokens`, `firstValid`).
  *
- * @param {Request} request - The Express request object. The session token is read from the `authToken` cookie, then from the `Authorization: Bearer` header when the cookie is refused as unauthenticated; a 403 ends the search (`getTokens`, `firstValid`).
- * @param {Response} response - The Express response object, used to send responses to the client.
- * @param {NextFunction} next - The Express next function, used to pass control to the next middleware or route handler.
+ * - Sets `request.user` and calls `next()` when the session has a role.
+ * - Responds `401` with `{ errorCode: 401, message }` without a valid session.
+ * - Responds `403` with `{ errorCode: 403, message }` without any of the roles.
+ * - Responds `500` with `{ errorCode: 500, message }` to an error it did not
+ *   expect (and `errorMessage`, kept for one version).
  *
- * @returns {Promise<void>} - A promise that resolves when the middleware completes its operation.
+ * @param {string[]} roles - The roles, one of which is needed.
+ * @returns An Express middleware.
  */
 export const hasRoles =
   (roles: string[] = []) =>
@@ -60,15 +60,17 @@ export const hasRoles =
       );
 
       if (validationResponse.errorCode) {
-        return response
-          .status(validationResponse.errorCode)
-          .json(validationResponse);
+        return sendError(
+          response,
+          validationResponse.errorCode,
+          validationResponse.message,
+        );
       }
       request.user = sessionInfoToSessionUser(validationResponse.data);
 
       return next();
     } catch (err) {
       console.error("Error verifying user roles:", err);
-      response.status(500).json({ errorMessage: "Internal server error" });
+      sendInternalError(response);
     }
   };

@@ -1,0 +1,49 @@
+{
+  "description": "The status and the body of every error answer of the guards (401, 403, 500): the ResponseModel at the root, its errorCode the HTTP status as a number, without empty fields. The Node tests (src/functions/ErrorAnswers.test.ts) and the Python tests (python/tests/test_error_answers.py) play every case against their own guards. A guard that lets the request through answers 200, and its body is the route's. Kept for one version beside these fields, and checked apart: in Python, the former body under \"error\" (the whole model, empty fields as null); in Node, \"errorMessage\" in a 500. Tokens, sent in the authToken cookie: valid (role Developer, permission projects::query), notPermitted (role Guest, permission my-account::query), expired (an hour ago), garbage (not a token). \"failure\": true makes reading the request fail unexpectedly, as each language can. Guards: authenticated (isAuthenticated), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
+  "cases": [
+    {
+      "name": "no token",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 },
+      "body": { "errorCode": 401, "message": "Please log in." }
+    },
+    {
+      "name": "a token that is not one",
+      "cookie": "garbage",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 },
+      "body": {
+        "errorCode": 401,
+        "message": "Error on session validation, please try again."
+      }
+    },
+    {
+      "name": "an expired session",
+      "cookie": "expired",
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 },
+      "body": {
+        "errorCode": 401,
+        "message": "Your session has expired, please log in again."
+      }
+    },
+    {
+      "name": "a session without the rights",
+      "cookie": "notPermitted",
+      "expect": { "authenticated": 200, "permission": 403, "role": 403 },
+      "body": {
+        "errorCode": 403,
+        "message": "Access denied, not enough permissions."
+      }
+    },
+    {
+      "name": "a valid session",
+      "cookie": "valid",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "an unexpected error while checking the session",
+      "cookie": "valid",
+      "failure": true,
+      "expect": { "authenticated": 500, "permission": 500, "role": 500 },
+      "body": { "errorCode": 500, "message": "Internal server error" }
+    }
+  ]
+}

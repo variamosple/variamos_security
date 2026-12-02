@@ -26,7 +26,8 @@ from variamos_security.config.token_lifetime import DEFAULT_JWT_EXP_IN_SECONDS
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 NODE_SCRIPT = REPOSITORY / "scripts" / "python-test-token.mjs"
-NODE_LIBRARY = REPOSITORY / "dist" / "index.mjs"
+# The CommonJS build the services require, as scripts/python-test-token.mjs
+NODE_LIBRARY = REPOSITORY / "dist" / "index.js"
 
 
 # The guards the contracts (contract/*.json) play, with the rights they ask for

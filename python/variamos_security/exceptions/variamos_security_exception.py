@@ -7,9 +7,17 @@ class VariamosSecurityException(HTTPException):
         super().__init__(status_code=status_code, detail=detail, headers=headers)
 
 async def variamos_security_exception_handler(request: Request, exc: VariamosSecurityException):
+    """
+    The error answer of the guards, as the Node library sends it: the
+    ResponseModel at the root, its errorCode the HTTP status as a number,
+    without empty fields (contract/error-answers.json). "error" holds the body
+    up to 0.0.5, empty fields as null: kept for one version.
+    """
     response: ResponseModel = exc.detail
+    content = response.model_dump(exclude_none=True)
+    content["error"] = response.model_dump()
 
     return JSONResponse(
         status_code=exc.status_code,
-        content={"error": response.model_dump()},
+        content=content,
     )
