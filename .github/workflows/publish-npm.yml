@@ -1,15 +1,18 @@
 name: Publish the npm package
 
-# Publishes @variamosple/variamos-security to npm with trusted publishing:
-# npm trusts this workflow of this repository in the "npm" environment, so no
+# Stages @variamosple/variamos-security on npm with trusted publishing: npm
+# trusts this workflow of this repository in the "npm" environment, so no
 # token is stored, and the package carries its provenance (the commit and the
 # workflow that built it). A release starts with the tag vX.Y.Z, pushed on a
 # commit of main whose package.json has version X.Y.Z; the upload then waits
-# for an approval in the "npm" environment.
+# for an approval in the "npm" environment. The workflow only stages the
+# version: a maintainer publishes it on npmjs.com (Staged Packages, Approve)
+# or with npm stage approve, with two-factor authentication.
 #
 # Settings on npmjs.com (package @variamosple/variamos-security, Settings,
 # Trusted publishing): GitHub Actions, organization variamosple, repository
-# variamos_security, workflow publish-npm.yml, environment npm.
+# variamos_security, workflow publish-npm.yml, environment npm, staged
+# publishing allowed and direct publishing not allowed.
 #
 # The Python package has its own tags (python-v*) and workflow
 # (publish-python.yml).
@@ -94,7 +97,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # npm 11.5.1 or later publishes with trusted publishing
+      # npm 11.15.0 or later stages with trusted publishing
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -108,5 +111,5 @@ jobs:
           path: npm-dist/
 
       # The ./ is needed: npm reads npm-dist/NAME.tgz as a GitHub repository
-      - name: Publish to npm
-        run: npm publish ./npm-dist/*.tgz --access public --provenance
+      - name: Stage the package on npm
+        run: npm stage publish ./npm-dist/*.tgz --access public --provenance
