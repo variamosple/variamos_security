@@ -1,3 +1,5 @@
+// The fields a session token always carries: the guards refuse a token
+// without them (sessionInfoOf)
 export interface SessionUser {
   id: string;
   name: string;
@@ -80,9 +82,10 @@ export class ResponseModel<Type> {
   }
 }
 
-// req.user in the consumers' Express handlers (Express 4 and 5)
+// req.user in the consumers' Express handlers (Express 4 and 5), set by the
+// guards only: optional, as other libraries (Passport) declare it
 declare module "express-serve-static-core" {
   interface Request {
-    user: Nullable<SessionUser>;
+    user?: Nullable<SessionUser>;
   }
 }

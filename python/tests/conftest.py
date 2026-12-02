@@ -3,18 +3,65 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 import rsa
 
-from variamos_security import load_keys
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+from variamos_security import (
+    SessionUser,
+    VariamosSecurityException,
+    has_permissions,
+    has_roles,
+    is_authenticated,
+    load_keys,
+    variamos_security_exception_handler,
+)
 from variamos_security.config.token_lifetime import DEFAULT_JWT_EXP_IN_SECONDS
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 NODE_SCRIPT = REPOSITORY / "scripts" / "python-test-token.mjs"
 NODE_LIBRARY = REPOSITORY / "dist" / "index.mjs"
+
+
+# The guards the contracts (contract/*.json) play, with the rights they ask for
+GUARD_PATHS = {"authenticated": "/me", "permission": "/projects", "role": "/developers"}
+
+
+def session_claims(roles, permissions, expires_in):
+    """The claims of a session, as the admin service signs them."""
+    now = int(time.time())
+    return {
+        "sub": "user-1", "name": "Ada", "userName": "ada", "email": "ada@example.com",
+        "roles": roles, "permissions": permissions,
+        "iat": now - 900, "exp": now + expires_in,
+        "iss": "variamos_ms_admin", "aud": ["variamos-platform", "app.variamos.com"],
+    }
+
+
+def guard_client():
+    """A FastAPI application with one route behind each guard."""
+    app = FastAPI()
+    app.add_exception_handler(VariamosSecurityException, variamos_security_exception_handler)
+
+    @app.get("/me")
+    def me(user: SessionUser = Depends(is_authenticated)):
+        return {"user": user.user}
+
+    @app.get("/projects")
+    def projects(user: SessionUser = Depends(has_permissions(["projects::query"]))):
+        return {"user": user.user}
+
+    @app.get("/developers")
+    def developers(user: SessionUser = Depends(has_roles(["Developer"]))):
+        return {"user": user.user}
+
+    return TestClient(app)
 
 
 def _use_keys(monkeypatch, private_path, public_path):

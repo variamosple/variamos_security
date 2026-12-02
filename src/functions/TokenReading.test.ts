@@ -1,37 +1,30 @@
-import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { NextFunction, Request, Response } from "express";
-import { CompactSign } from "jose";
+import type { Request } from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { initKeyStore } from "../config/SecurityConfig";
-import { hasPermissions } from "./HasPermissions";
-import { hasRoles } from "./HasRole";
+import {
+  caseHead,
+  type Guard,
+  now,
+  readCases,
+  session,
+  signed,
+  statusesOf,
+  usePlatformKey,
+} from "../test-support/contract";
 import {
   bearerToken,
   firstValid,
   getToken,
   getTokens,
-  isAuthenticated,
   isSessionExpired,
 } from "./IsAuthenticated";
 
 // The cases shared with the Python tests (python/tests/test_token_reading.py)
-const CONTRACT = join(__dirname, "../../contract/token-reading.json");
-
-type Guard = "authenticated" | "permission" | "role";
-const GUARDS: Guard[] = ["authenticated", "permission", "role"];
-
 interface ContractCase {
   name: string;
   cookie?: string;
   authorization?: string;
   expect: Record<Guard, number>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const optionalString = (value: unknown, field: string) => {
   if (value !== undefined && typeof value !== "string") {
@@ -41,84 +34,23 @@ const optionalString = (value: unknown, field: string) => {
 };
 
 const parseCase = (value: unknown): ContractCase => {
-  if (!isRecord(value) || typeof value.name !== "string") {
-    throw new Error("A case has no name");
-  }
-  const expected = value.expect;
-  if (!isRecord(expected)) {
-    throw new Error(`${value.name}: no expected statuses`);
-  }
-  const statuses = Object.fromEntries(
-    GUARDS.map((guard) => {
-      const status = expected[guard];
-      if (typeof status !== "number") {
-        throw new Error(`${value.name}: no status for ${guard}`);
-      }
-      return [guard, status];
-    }),
-  );
+  const { name, expect, fields } = caseHead(value);
   return {
-    name: value.name,
-    cookie: optionalString(value.cookie, `${value.name}: cookie`),
+    name,
+    cookie: optionalString(fields.cookie, `${name}: cookie`),
     authorization: optionalString(
-      value.authorization,
-      `${value.name}: authorization`,
+      fields.authorization,
+      `${name}: authorization`,
     ),
-    expect: {
-      authenticated: statuses.authenticated,
-      permission: statuses.permission,
-      role: statuses.role,
-    },
+    expect,
   };
 };
 
-const readContract = (): ContractCase[] => {
-  const contract: unknown = JSON.parse(readFileSync(CONTRACT, "utf8"));
-  if (!isRecord(contract) || !Array.isArray(contract.cases)) {
-    throw new Error("The contract has no cases");
-  }
-  return contract.cases.map(parseCase);
-};
-
-const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const now = () => Math.floor(Date.now() / 1000);
-
-const signed = (payload: Record<string, unknown>) =>
-  new CompactSign(Buffer.from(JSON.stringify(payload), "utf8"))
-    .setProtectedHeader({ alg: "RS256", kid: "private-signing-key" })
-    .sign(keys.privateKey);
-
-const session = (
-  roles: string[],
-  permissions: string[],
-  expiresIn: number,
-) => ({
-  sub: "user-1",
-  name: "Ada",
-  userName: "ada",
-  email: "ada@example.com",
-  roles,
-  permissions,
-  iat: now() - 900,
-  exp: now() + expiresIn,
-  iss: "variamos_ms_admin",
-  aud: ["variamos-platform", "app.variamos.com"],
-});
-
 const tokens: Record<string, string> = { garbage: "not-a-token" };
-let dir: string;
+let restore: () => void;
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "variamos-token-reading-"));
-  const publicPath = join(dir, "public.pem");
-  writeFileSync(
-    publicPath,
-    keys.publicKey.export({ type: "spki", format: "pem" }),
-  );
-  vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", publicPath);
-  vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", "");
-  vi.spyOn(console, "info").mockImplementation(() => {});
-  await initKeyStore();
+  restore = await usePlatformKey();
 
   const permitted = ["Developer"];
   const permissions = ["projects::query"];
@@ -131,11 +63,7 @@ beforeAll(async () => {
   tokens.lateExpired = await signed(session(permitted, permissions, -60));
 });
 
-afterAll(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  rmSync(dir, { recursive: true, force: true });
-});
+afterAll(() => restore());
 
 const fill = (template: string) =>
   template.replace(/\{(\w+)\}/g, (_, name: string) => {
@@ -153,56 +81,17 @@ const requestOf = (cookie?: string, authorization?: string) => {
   return request;
 };
 
-// The status a guard answers, 200 when it lets the request through
-const statusOf = async (
-  guard: (request: Request, response: Response, next: NextFunction) => unknown,
-  request: Request,
-) => {
-  let status = 0;
-  const fake = {
-    status(code: number) {
-      status = code;
-      return fake;
-    },
-    json(_body: unknown) {
-      return fake;
-    },
-  };
-  let passed = false;
-  await guard(request, fake as Response, () => {
-    passed = true;
-  });
-  return passed ? 200 : status;
-};
-
-const guards: Record<
-  Guard,
-  (request: Request, response: Response, next: NextFunction) => unknown
-> = {
-  authenticated: isAuthenticated,
-  permission: hasPermissions(["projects::query"]),
-  role: hasRoles(["Developer"]),
-};
-
 describe("the token reading contract shared with Python", () => {
-  for (const contractCase of readContract()) {
+  for (const contractCase of readCases("token-reading.json", parseCase)) {
     it(`${contractCase.name}`, async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      const statuses = Object.fromEntries(
-        await Promise.all(
-          GUARDS.map(async (guard) => [
-            guard,
-            await statusOf(
-              guards[guard],
-              requestOf(
-                // The table names the token of the cookie
-                contractCase.cookie && `{${contractCase.cookie}}`,
-                contractCase.authorization,
-              ),
-            ),
-          ]),
+      const statuses = await statusesOf(() =>
+        requestOf(
+          // The table names the token of the cookie
+          contractCase.cookie && `{${contractCase.cookie}}`,
+          contractCase.authorization,
         ),
       );
 

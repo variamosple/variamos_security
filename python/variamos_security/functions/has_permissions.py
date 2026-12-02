@@ -17,12 +17,13 @@ def validate_roles_and_permissions(token: str, permissions: List[str] = [], role
     if validation_response.errorCode:
         return validation_response
 
-    user_roles = validation_response.data.roles if validation_response.data else []
+    # A session without roles or permissions has none: 403, not 500
+    user_roles = validation_response.data.roles or []
 
     if roles and not any(role in roles for role in user_roles):
         return response
 
-    user_permissions = validation_response.data.permissions if validation_response.data else []
+    user_permissions = validation_response.data.permissions or []
 
     if not any(permission in permissions for permission in user_permissions):
         return response

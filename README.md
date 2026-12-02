@@ -59,6 +59,13 @@ An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: s
 - **Bearer scheme**: the header must start with `Bearer`, in any case, followed by the token (`bearerToken`). A header without it, such as the token alone, gives no token.
 - **Clock tolerance**: `validateSession` accepts a token up to 30 seconds after its expiry, for the clock difference between services. `isSessionExpired(exp)` has no tolerance, so the issuer refreshes a token as soon as it expires; `isSessionExpired(exp, seconds)` applies one.
 
+### Shape of the session token and keys at startup (after 0.1.1)
+
+- **Shape**: a genuine token (signed by the platform key) is a session only with the claims of one, as in the Python package (`contract/token-shape.json`, played by the tests of both): `sub` a non-empty string; `name`, `userName` and `email` strings; `roles` and `permissions` lists of strings, which may be absent; `iss` a string and `aud` a string or a list of strings, which may be absent. Any other token answers 401 (`sessionInfoOf`). Before, a token without `sub` passed with `req.user.id` undefined. A session without roles or permissions answers 403 to `hasRoles` and `hasPermissions`.
+- **Logs**: a refused token logs the error code of jose (`JWT refused: ERR_JWS_SIGNATURE_VERIFICATION_FAILED`) or the names of the claims that are not those of a session, never the token or the values of its claims.
+- **Keys**: `initKeyStore` rejects when a key variable is set but its file is missing, unreadable or not a key, and when neither variable is set. Await it before the service listens and stop on a rejection: a service without a key answers 401 to everyone.
+- **Types**: `req.user` is optional, as other libraries (Passport) declare it.
+
 Ensure that these environment variables are set in your environment or in a `.env` file if you are using a package like `dotenv` to manage environment variables.
 
 ### Example `.env` File
@@ -121,7 +128,12 @@ export const initKeyStore: () => Promise<void>;
 - Reads the public key from the path specified in `VARIAMOS_PUBLIC_KEY_PATH`.
 - Adds the private key to the key store with a key ID of "private-signing-key" and usage set to "sig".
 - Adds the public key to the key store with a key ID of "public-verification-key" and usage set to "sig".
-- Logs an error message if an exception occurs during initialization.
+- Loads each key on its own: an unreadable private key does not keep the public key out.
+- Rejects when a variable is set but its file is missing, unreadable or not a key, and when neither variable is set. The message names the variable, never the key. A service that only verifies sets the public key alone.
+
+```typescript
+await initKeyStore(); // before app.listen; stop the process on a rejection
+```
 
 ## Middleware Functions
 

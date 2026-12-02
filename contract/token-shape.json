@@ -1,0 +1,94 @@
+{
+  "description": "Which genuine tokens (signed by the platform key, not expired, with the platform issuer and audience) are sessions, and with which status each guard answers them. The Node tests (src/functions/TokenContract.test.ts) and the Python tests (python/tests/test_token_shape.py) sign every case with their own library and play it on their own guards. A case starts from the session sub user-1, name Ada, userName ada, email ada@example.com, roles [Developer], permissions [projects::query]; set replaces or adds claims, remove deletes them. Guards: authenticated (isAuthenticated), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
+  "cases": [
+    {
+      "name": "a complete session",
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "without sub",
+      "remove": ["sub"],
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "an empty sub",
+      "set": { "sub": "" },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "a sub that is a number",
+      "set": { "sub": 42 },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "without name",
+      "remove": ["name"],
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "without userName",
+      "remove": ["userName"],
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "without email",
+      "remove": ["email"],
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "an email that is null",
+      "set": { "email": null },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "a name that is a number",
+      "set": { "name": 7 },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "roles given as a string",
+      "set": { "roles": "Developer" },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "roles holding a number",
+      "set": { "roles": ["Developer", 1] },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "permissions given as a string",
+      "set": { "permissions": "projects::query" },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "without roles",
+      "remove": ["roles"],
+      "expect": { "authenticated": 200, "permission": 200, "role": 403 }
+    },
+    {
+      "name": "without permissions",
+      "remove": ["permissions"],
+      "expect": { "authenticated": 200, "permission": 403, "role": 200 }
+    },
+    {
+      "name": "roles and permissions that are null",
+      "set": { "roles": null, "permissions": null },
+      "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+    },
+    {
+      "name": "empty roles and permissions",
+      "set": { "roles": [], "permissions": [] },
+      "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+    },
+    {
+      "name": "an issuer that is not a string",
+      "set": { "iss": 1 },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    },
+    {
+      "name": "an audience holding a number",
+      "set": { "aud": ["variamos-platform", 1] },
+      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+    }
+  ]
+}

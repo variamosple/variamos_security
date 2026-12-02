@@ -11,38 +11,19 @@ import re
 import time
 
 import pytest
-from fastapi import Depends, FastAPI
-from fastapi.testclient import TestClient
 from jose import jwt
 
 from variamos_security import (
-    SessionUser,
-    VariamosSecurityException,
     bearer_token,
     get_private_key,
     get_token,
     get_tokens,
-    has_permissions,
-    has_roles,
-    is_authenticated,
     is_session_expired,
-    variamos_security_exception_handler,
 )
 
-from .conftest import REPOSITORY
+from .conftest import GUARD_PATHS, REPOSITORY, guard_client, session_claims
 
 CONTRACT = json.loads((REPOSITORY / "contract" / "token-reading.json").read_text())
-PATHS = {"authenticated": "/me", "permission": "/projects", "role": "/developers"}
-
-
-def _session(roles, permissions, expires_in):
-    now = int(time.time())
-    return {
-        "sub": "user-1", "name": "Ada", "userName": "ada", "email": "ada@example.com",
-        "roles": roles, "permissions": permissions,
-        "iat": now - 900, "exp": now + expires_in,
-        "iss": "variamos_ms_admin", "aud": ["variamos-platform", "app.variamos.com"],
-    }
 
 
 @pytest.fixture
@@ -50,7 +31,7 @@ def tokens(python_keys):
     key = get_private_key().to_pem().decode("utf-8")
 
     def sign(roles, permissions, expires_in):
-        return jwt.encode(_session(roles, permissions, expires_in), key, algorithm="RS256")
+        return jwt.encode(session_claims(roles, permissions, expires_in), key, algorithm="RS256")
 
     permitted = (["Developer"], ["projects::query"])
     return {
@@ -63,39 +44,20 @@ def tokens(python_keys):
     }
 
 
-def _client():
-    app = FastAPI()
-    app.add_exception_handler(VariamosSecurityException, variamos_security_exception_handler)
-
-    @app.get("/me")
-    def me(user: SessionUser = Depends(is_authenticated)):
-        return {"user": user.user}
-
-    @app.get("/projects")
-    def projects(user: SessionUser = Depends(has_permissions(["projects::query"]))):
-        return {"user": user.user}
-
-    @app.get("/developers")
-    def developers(user: SessionUser = Depends(has_roles(["Developer"]))):
-        return {"user": user.user}
-
-    return TestClient(app)
-
-
 def _fill(template, tokens):
     return re.sub(r"\{(\w+)\}", lambda match: tokens[match.group(1)], template)
 
 
 @pytest.mark.parametrize("case", CONTRACT["cases"], ids=lambda case: case["name"])
 def test_token_reading_contract(case, tokens):
-    client = _client()
+    client = guard_client()
     if "cookie" in case:
         client.cookies.set("authToken", tokens[case["cookie"]])
     headers = {}
     if "authorization" in case:
         headers["Authorization"] = _fill(case["authorization"], tokens)
 
-    statuses = {guard: client.get(path, headers=headers).status_code for guard, path in PATHS.items()}
+    statuses = {guard: client.get(path, headers=headers).status_code for guard, path in GUARD_PATHS.items()}
 
     assert statuses == case["expect"]
 

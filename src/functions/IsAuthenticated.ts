@@ -1,6 +1,6 @@
 import { createPublicKey } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import { decodeJwt, errors, jwtVerify } from "jose";
+import { decodeJwt, errors, type JWTPayload, jwtVerify } from "jose";
 import { getPrivateKey, getPublicKey } from "../config/SecurityConfig";
 import {
   claimsMode,
@@ -10,6 +10,7 @@ import {
 } from "../config/TokenClaims";
 import { ResponseModel, type SessionInfo } from "../types";
 import { sessionInfoToSessionUser } from "./Mappers";
+import { sessionInfoOf } from "./SessionShape";
 
 // The scheme of an Authorization header is case-insensitive (RFC 9110)
 const BEARER = /^Bearer +(\S+)\s*$/i;
@@ -97,8 +98,9 @@ export const isSessionExpired = (
 /**
  * Validates a given JWT token and returns session information.
  *
- * The signature must be RS256 by the platform key. The issuer and the
- * audience are checked as `VARIAMOS_JWT_CLAIMS_MODE` says (see
+ * The signature must be RS256 by the platform key, and the claims must have
+ * the shape of a session (`sessionInfoOf`), as in the Python package. The
+ * issuer and the audience are checked as `VARIAMOS_JWT_CLAIMS_MODE` says (see
  * `config/TokenClaims`). An expired token is still returned: the admin
  * service refreshes it; `validateSession` refuses it.
  *
@@ -138,17 +140,16 @@ export const validateToken = async (
     );
   }
 
-  // The claims are typed as a session, as jose allows; they are not
-  // checked one by one (a guest token has no e-mail, for instance)
-  let payload: SessionInfo;
+  let verified: JWTPayload;
   try {
-    ({ payload } = await jwtVerify<SessionInfo>(token, key, {
+    ({ payload: verified } = await jwtVerify(token, key, {
       algorithms: JWT_ALGORITHMS,
       clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,
     }));
   } catch (err) {
     if (!(err instanceof errors.JWTExpired)) {
-      console.error("Error verifying JWT:", err);
+      // The code alone: a jose error holds the claims of the token
+      console.error(`JWT refused: ${errorCode(err)}`);
       return response.withError(
         401,
         "Error on session validation, please try again.",
@@ -156,7 +157,18 @@ export const validateToken = async (
     }
     // jose checks the signature before the claims: an expired token is
     // genuine. Its expiry is checked by validateSession.
-    payload = decodeJwt<SessionInfo>(token);
+    verified = decodeJwt(token);
+  }
+
+  const payload = sessionInfoOf(verified);
+  if (Array.isArray(payload)) {
+    // A genuine token without the claims of a session (no sub, roles that
+    // are not a list): no session. The claim names only, never the values.
+    console.error(`JWT refused, not a session token: ${payload.join(", ")}`);
+    return response.withError(
+      401,
+      "Error on session validation, please try again.",
+    );
   }
 
   const problem = claimsProblem(payload);
@@ -175,6 +187,14 @@ export const validateToken = async (
   }
 
   return response.withResponse(payload);
+};
+
+/** The code of an error, without its message nor its data. */
+const errorCode = (err: unknown): string => {
+  if (err instanceof errors.JOSEError) {
+    return err.code;
+  }
+  return err instanceof Error ? err.name : "unknown error";
 };
 
 export const validateSession = async (
