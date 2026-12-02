@@ -18,7 +18,8 @@ def validate_roles(token: str, roles: List[str]) -> ResponseModel[SessionInfo]:
     if validation_response.errorCode:
         return validation_response
 
-    user_roles = validation_response.data.roles if validation_response.data else []
+    # A session without roles has none: 403, not 500
+    user_roles = validation_response.data.roles or []
 
     if not any(role in roles for role in user_roles):
         return response.with_error(403, "Access denied, not enough permissions.")

@@ -1,4 +1,4 @@
-from .config.security_config import load_keys, get_private_key, get_public_key
+from .config.security_config import SecurityKeysError, load_keys, get_private_key, get_public_key
 from .config.token_claims import claims_mode, claims_problem, jwt_audience, jwt_issuer
 from .functions.create_jwt import create_jwt
 from .functions.is_authenticated import bearer_token, get_token, get_tokens, first_valid, is_session_expired, validate_token, validate_session, is_authenticated

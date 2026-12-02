@@ -1,8 +1,9 @@
 from typing import List, Optional, Union
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 class SessionInfo(BaseModel):
-    sub: str
+    # The account: a token without one is no session (as in the Node library)
+    sub: str = Field(min_length=1)
     name: str
     userName: str
     email: str

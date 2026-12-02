@@ -32,7 +32,7 @@ The verifier follows the rules of the Node library:
 | `warn` (default) | The token is accepted and the reason is logged (`JWT accepted although ...`). |
 | `enforce` | The token is refused with a 401 (`JWT refused: ...`). |
 
-- **Session fields**: a genuine token without the fields of a session (`sub`, `name`, `userName`, `email`), or with a field of the wrong type, is refused with a 401, not a 500. The log names the fields, never their values.
+- **Session fields**: a genuine token without the fields of a session (`sub`, `name`, `userName`, `email`), with an empty `sub`, or with a field of the wrong type, is refused with a 401, not a 500. The log names the fields, never their values. A session without `roles` or `permissions` answers 403 to `has_roles` and `has_permissions`, not 500. The Node library refuses the same shapes (`contract/token-shape.json`, played by the tests of both).
 - **Cookie and header**: the `authToken` cookie is read first. When it is refused as unauthenticated (expired, invalid), the `Authorization: Bearer` header is tried. A valid cookie without the permission answers 403: the header is not tried to gain rights. The header must start with `Bearer`, in any case, followed by the token (`bearer_token`); the token alone gives no token. The Node library reads the same way (`contract/token-reading.json`, played by the tests of both).
 - **Clock tolerance**: `validate_session` accepts a token up to 30 seconds after its expiry, for the clock difference between services. `is_session_expired(exp)` has no tolerance, so the issuer refreshes a token as soon as it expires; `is_session_expired(exp, seconds)` applies one.
 
@@ -129,7 +129,7 @@ The verifier follows the rules of the Node library:
 #### `security_config`
 
 - **Function:** `load_keys()`
-- **Description:** Loads the private and public keys from the environment.
+- **Description:** Loads the private key (`VARIAMOS_PRIVATE_KEY_PATH`) and the public key (`VARIAMOS_PUBLIC_KEY_PATH`), each on its own. Raises `SecurityKeysError` when a variable is set but its file is missing, unreadable or not a key, and when neither variable is set: call it at startup, without catching the error, so that a service without a key does not start. The message names the variable, never the key.
 - **Function:** `get_private_key()`
 - **Description:** Returns the private key.
 - **Function:** `get_public_key()`
