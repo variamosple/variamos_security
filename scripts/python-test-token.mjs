@@ -7,10 +7,14 @@
 // "otherAudience": ..., "expired": ...}}; "expired" is signed with the clock
 // an hour back, so it expired 45 minutes ago.
 //
+// It loads dist/index.js, the CommonJS build the services require (the only
+// entry of package.json), not the ES module copy that nobody loads.
+//
 //   npm run build && node scripts/python-test-token.mjs
 
 import { generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -28,7 +32,9 @@ try {
   process.env.VARIAMOS_PRIVATE_KEY_PATH = privatePath;
   process.env.VARIAMOS_JWT_EXP_IN_SECONDS = "900";
 
-  const { createJwt, initKeyStore } = await import("../dist/index.mjs");
+  const { createJwt, initKeyStore } = createRequire(import.meta.url)(
+    "../dist/index.js",
+  );
   await initKeyStore();
   const user = {
     id: "user-1",

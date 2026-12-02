@@ -175,17 +175,25 @@ def validate_session(token: Optional[str]) -> ResponseModel[SessionInfo]:
     return validation_response
 
 def is_authenticated(request: Request) -> SessionUser:
-    validation_response = first_valid(get_tokens(request), validate_session)
+    try:
+        validation_response = first_valid(get_tokens(request), validate_session)
 
-    if validation_response.errorCode:
-        raise VariamosSecurityException(status_code=validation_response.errorCode, detail=validation_response)
+        if validation_response.errorCode:
+            raise VariamosSecurityException(status_code=validation_response.errorCode, detail=validation_response)
 
-    user = session_info_to_session_user(validation_response.data)
-    if not user:
-        raise VariamosSecurityException(status_code=401, detail=ResponseModel(errorCode=401, message="User not found in session"))
+        user = session_info_to_session_user(validation_response.data)
+        if not user:
+            raise VariamosSecurityException(status_code=401, detail=ResponseModel(errorCode=401, message="User not found in session"))
 
-    request.state.user = user
+        request.state.user = user
 
-    return user
+        return user
+    except VariamosSecurityException:
+        raise
+    except Exception as err:
+        # A failure of the service, not of the session: 500, as has_roles and
+        # has_permissions, so that the user is not signed out
+        logger.error("Error verifying session: %s", err)
+        raise VariamosSecurityException(status_code=500, detail=ResponseModel(errorCode=500, message="Internal server error"))
 
 

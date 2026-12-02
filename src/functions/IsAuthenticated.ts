@@ -9,6 +9,7 @@ import {
   JWT_CLOCK_TOLERANCE_SECONDS,
 } from "../config/TokenClaims";
 import { ResponseModel, type SessionInfo } from "../types";
+import { sendError, sendInternalError } from "./ErrorAnswer";
 import { sessionInfoToSessionUser } from "./Mappers";
 import { sessionInfoOf } from "./SessionShape";
 
@@ -230,9 +231,10 @@ export const validateSession = async (
  * - The decoded user information is attached to `request.user`.
  * - Calls `next()` to proceed to the next middleware or route handler.
  *
- * If an error occurs:
- * - Logs the error.
- * - Responds with a `401 Unauthorized` status and a JSON error message: "Session validation error".
+ * Otherwise, it responds `401 Unauthorized` with `{ errorCode: 401, message }`
+ * (no token, invalid, expired, or not a session). An error it did not expect
+ * is logged and answered `500` with `{ errorCode: 500, message }`: a failure of
+ * the service does not sign the user out (`contract/error-answers.json`).
  */
 export const isAuthenticated = async (
   request: Request,
@@ -246,22 +248,17 @@ export const isAuthenticated = async (
     );
 
     if (validationResponse.errorCode) {
-      return response
-        .status(validationResponse.errorCode)
-        .json(validationResponse);
+      return sendError(
+        response,
+        validationResponse.errorCode,
+        validationResponse.message,
+      );
     }
 
     request.user = sessionInfoToSessionUser(validationResponse.data);
     next();
   } catch (err) {
     console.error("Error verifying session:", err);
-    response
-      .status(401)
-      .json(
-        new ResponseModel().withError(
-          401,
-          "Error on session validation, please try again.",
-        ),
-      );
+    sendInternalError(response);
   }
 };

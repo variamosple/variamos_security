@@ -1,17 +1,21 @@
 import type { NextFunction, Request, Response } from "express";
 import { ResponseModel, type SessionInfo } from "../types";
+import { sendError, sendInternalError } from "./ErrorAnswer";
 import { firstValid, getTokens, validateSession } from "./IsAuthenticated";
 import { sessionInfoToSessionUser } from "./Mappers";
 
 /**
- * Validates the roles and permissions of a user based on the provided token.
+ * Validates the session of a token, then its rights: the session must hold at
+ * least one of `permissions` AND, when `roles` is not empty, at least one of
+ * `roles`. Without any permission given, every session is refused.
  *
  * @param token - The authentication token of the user.
- * @param permissions - An optional array of required permissions.
- * @param roles - An optional array of required roles.
- * @returns A promise that resolves to a `ResponseModel<SessionInfo>` object.
- *          If the user does not have the required roles or permissions, the response will contain an error with a 403 status code.
- *          Otherwise, it will return the validation response from `validateSession`.
+ * @param permissions - The permissions, one of which the session must hold.
+ * @param roles - The roles, one of which the session must hold; none asked
+ *   when empty, or null from a JavaScript caller.
+ * @returns A promise that resolves to a `ResponseModel<SessionInfo>`: the
+ *   answer of `validateSession` (its 401 included), or a 403 when the
+ *   session lacks the rights.
  */
 export const validateRolesAndPermissions = async (
   token: string,
@@ -49,27 +53,24 @@ export const validateRolesAndPermissions = async (
 };
 
 /**
- * Middleware function to check if a user has the required permissions and/or roles to access a route.
+ * Middleware that lets through a session holding at least one of
+ * `permissions` AND, when `roles` is not empty, at least one of `roles`.
+ * A permission is always needed: `hasPermissions([], ["Administrator"])`
+ * refuses everyone, as `hasPermissions()` does.
  *
- * @param {string[]} permissions - An array of permissions required to access the route.
- * @param {string[]} roles - An array of roles required to access the route.
- *                           If no roles are provided, the middleware will only check for permissions.
- * @returns {(req: Request, res: Response, next: NextFunction) => Promise<void>} - An Express middleware function that:
- *  - Validates the JWT token from the request using the `validateSession` function.
- *  - Attaches the decoded user information to the request object.
- *  - Checks if the user has at least one of the required roles (if roles are provided).
- *  - Checks if the user has at least one of the required permissions.
- *  - Calls `next()` to proceed to the next middleware or route handler if the user has the required roles and/or permissions.
- *  - Responds with a `401 Unauthorized` status and an error message if token validation fails.
- *  - Responds with a `403 Forbidden` status and an error message if the user does not have the required roles or permissions.
- *  - Responds with a `500 Internal Server Error` status and an error message if an error occurs during role or permission checking.
-
+ * The session token is read from the `authToken` cookie, then from the
+ * `Authorization: Bearer` header when the cookie is refused as
+ * unauthenticated; a 403 ends the search (`getTokens`, `firstValid`).
  *
- * @param {Request} request - The Express request object. The session token is read from the `authToken` cookie, then from the `Authorization: Bearer` header when the cookie is refused as unauthenticated; a 403 ends the search (`getTokens`, `firstValid`).
- * @param {Response} response - The Express response object, used to send responses to the client.
- * @param {NextFunction} next - The Express next function, used to pass control to the next middleware or route handler.
+ * - Sets `request.user` and calls `next()` when the session has the rights.
+ * - Responds `401` with `{ errorCode: 401, message }` without a valid session.
+ * - Responds `403` with `{ errorCode: 403, message }` without the rights.
+ * - Responds `500` with `{ errorCode: 500, message }` to an error it did not
+ *   expect (and `errorMessage`, kept for one version).
  *
- * @returns {Promise<void>} - A promise that resolves when the middleware completes its operation.
+ * @param {string[]} permissions - The permissions, one of which is needed.
+ * @param {string[]} roles - The roles, one of which is needed when not empty.
+ * @returns An Express middleware.
  */
 export const hasPermissions =
   (permissions: string[] = [], roles: string[] = []) =>
@@ -80,9 +81,11 @@ export const hasPermissions =
       );
 
       if (validationResponse.errorCode) {
-        return response
-          .status(validationResponse.errorCode)
-          .json(validationResponse);
+        return sendError(
+          response,
+          validationResponse.errorCode,
+          validationResponse.message,
+        );
       }
 
       request.user = sessionInfoToSessionUser(validationResponse.data);
@@ -95,6 +98,6 @@ export const hasPermissions =
         roles,
         err,
       );
-      response.status(500).json({ errorMessage: "Internal server error" });
+      sendInternalError(response);
     }
   };

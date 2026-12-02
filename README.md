@@ -66,6 +66,20 @@ An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: s
 - **Keys**: `initKeyStore` rejects when a key variable is set but its file is missing, unreadable or not a key, and when neither variable is set. Await it before the service listens and stop on a rejection: a service without a key answers 401 to everyone.
 - **Types**: `req.user` is optional, as other libraries (Passport) declare it.
 
+### Error answers (after 0.1.1)
+
+Every error of `isAuthenticated`, `hasRoles` and `hasPermissions` has one body, the same as the Python package (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no other field.
+
+| Status | When | Body |
+| --- | --- | --- |
+| 401 | No token, or none that is a valid, unexpired session | `{ "errorCode": 401, "message": "Please log in." }` (or another message) |
+| 403 | A valid session without the rights | `{ "errorCode": 403, "message": "Access denied, not enough permissions." }` |
+| 500 | An error the guard did not expect | `{ "errorCode": 500, "message": "Internal server error" }` |
+
+- A client decides on the HTTP status, or on `errorCode`, which is the same number. The codes in letters (`"UNAUTHORIZED_ACCESS"`, `"FORBIDDEN"`) belong to the routes of `variamos_ms_admin`, not to these guards. Show `message` to the user; its words may change.
+- An error that `isAuthenticated` did not expect answers 500, as in the other guards; it answered 401 before, which signed the user out for a failure of the service.
+- Kept for one version, beside these fields: the 500 of `hasRoles` and `hasPermissions` still holds `errorMessage`, its whole body up to 0.1.1.
+
 Ensure that these environment variables are set in your environment or in a `.env` file if you are using a package like `dotenv` to manage environment variables.
 
 ### Example `.env` File
@@ -126,8 +140,7 @@ export const initKeyStore: () => Promise<void>;
 
 - Reads the private key from the path specified in the environment variable `VARIAMOS_PRIVATE_KEY_PATH`.
 - Reads the public key from the path specified in `VARIAMOS_PUBLIC_KEY_PATH`.
-- Adds the private key to the key store with a key ID of "private-signing-key" and usage set to "sig".
-- Adds the public key to the key store with a key ID of "public-verification-key" and usage set to "sig".
+- Keeps the private key under the ID `private-signing-key`, which signs the tokens, and the public key under `public-verification-key`, which verifies them. Without the public key, verification uses the public half of the private key.
 - Loads each key on its own: an unreadable private key does not keep the public key out.
 - Rejects when a variable is set but its file is missing, unreadable or not a key, and when neither variable is set. The message names the variable, never the key. A service that only verifies sets the public key alone.
 
@@ -137,11 +150,11 @@ await initKeyStore(); // before app.listen; stop the process on a rejection
 
 ## Middleware Functions
 
+The three guards read the session token as described in [Reading the session token](#reading-the-session-token-after-011), set `req.user` and call `next()` when they let the request through, and otherwise answer as described in [Error answers](#error-answers-after-011).
+
 ### `isAuthenticated`
 
-Checks if the request is authenticated by validating the JWT token.
-
-**Middleware Function Signature:**
+Lets through any valid session.
 
 ```typescript
 export const isAuthenticated: (
@@ -151,48 +164,32 @@ export const isAuthenticated: (
 ) => Promise<void>;
 ```
 
-**Description:**
-
-- Validates the JWT token from the request.
-- Attaches user information to the request object if validation is successful.
-- Calls `next()` to proceed to the next middleware or route handler.
-- Responds with a `401 Unauthorized` status and an error message if token validation fails.
+- 401 without a valid session; 500 to an error it did not expect.
 
 ### `hasRoles`
 
-Checks if the authenticated user has the required roles to access a route.
-
-**Middleware Function Signature:**
+Lets through a session that holds at least one of `roles`.
 
 ```typescript
 export const hasRoles: (
-  roles: string[]
+  roles?: string[]
 ) => (req: Request, res: Response, next: NextFunction) => Promise<void>;
 ```
 
-**Description:**
-
-- Validates the JWT token and attaches user information to the request object.
-- Checks if the user has at least one of the required roles.
-- Calls `next()` if the user has the required roles.
-- Responds with a `403 Forbidden` status and an error message if the user does not have the required roles.
+- 401 without a valid session; 403 when the session holds none of `roles`.
+- `hasRoles()` and `hasRoles([])` refuse everyone.
 
 ### `hasPermissions`
 
-Checks if the authenticated user has the required permissions and/or roles to access a route.
-
-**Middleware Function Signature:**
+Lets through a session that holds at least one of `permissions` **and**, when `roles` is not empty, at least one of `roles`.
 
 ```typescript
 export const hasPermissions: (
-  permissions: string[],
-  roles: string[]
+  permissions?: string[],
+  roles?: string[]
 ) => (req: Request, res: Response, next: NextFunction) => Promise<void>;
 ```
 
-**Description:**
-
-- Validates the JWT token and attaches user information to the request object.
-- Checks if the user has at least one of the required permissions and/or roles.
-- Calls `next()` if the user meets the required permissions and/or roles.
-- Responds with a `403 Forbidden` status and an error message if the user does not have the required permissions or roles.
+- 401 without a valid session; 403 when the session lacks one of the permissions, or, with `roles`, one of the roles.
+- A permission is always needed: `hasPermissions()` and `hasPermissions([], ["Administrator"])` refuse everyone. For a route open to a role alone, use `hasRoles`.
+- `hasPermissions(["projects::query"], ["Developer"])` needs `projects::query` and the role `Developer`.

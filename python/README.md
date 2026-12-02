@@ -38,6 +38,19 @@ The verifier follows the rules of the Node library:
 
 `create_jwt(user, host)` signs as the Node library does: the issuer, and `aud: ["variamos-platform", host]`, or `"variamos-platform"` without host. Given the `aud` of a token being refreshed, it keeps the host.
 
+## Error answers (after 0.0.5)
+
+With `variamos_security_exception_handler`, every error of `is_authenticated`, `has_roles` and `has_permissions` has one body, the same as the Node library (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no empty field.
+
+| Status | When | Body |
+| --- | --- | --- |
+| 401 | No token, or none that is a valid, unexpired session | `{"errorCode": 401, "message": "Please log in."}` (or another message) |
+| 403 | A valid session without the rights | `{"errorCode": 403, "message": "Access denied, not enough permissions."}` |
+| 500 | An error the guard did not expect | `{"errorCode": 500, "message": "Internal server error"}` |
+
+- Up to 0.0.5, the body was `{"error": {...}}`: a client that read `response.data.message` found nothing. The former body stays under `error`, empty fields as `null`, for one version: read the fields at the root.
+- An error that `is_authenticated` did not expect answers 500 in this body, as in the other guards; it escaped to FastAPI before.
+
 ## Configuration
 
 1. **Create Public and Private Keys for Session Management:**
@@ -83,7 +96,7 @@ The verifier follows the rules of the Node library:
 #### `is_authenticated`
 
 - **Function:** `is_authenticated(request: Request) -> SessionUser`
-- **Description:** Validates the session and returns the authenticated user.
+- **Description:** Validates the session and returns the authenticated user; 401 without a valid session.
 - **Parameters:**
   - `request` (Request): The incoming request.
 - **Returns:** The authenticated user as a `SessionUser`.
@@ -91,18 +104,18 @@ The verifier follows the rules of the Node library:
 #### `has_roles`
 
 - **Function:** `has_roles(roles: List[str] = [])`
-- **Description:** Middleware to check if the user has the required roles.
+- **Description:** Lets through a session that holds at least one of `roles`; 401 without a valid session, 403 otherwise. `has_roles()` and `has_roles([])` refuse everyone.
 - **Parameters:**
-  - `roles` (List[str]): The list of roles to check.
+  - `roles` (List[str]): The roles, one of which is needed.
 - **Returns:** The authenticated user as a `SessionUser`.
 
 #### `has_permissions`
 
 - **Function:** `has_permissions(permissions: List[str] = [], roles: List[str] = [])`
-- **Description:** Middleware to check if the user has the required permissions and roles.
+- **Description:** Lets through a session that holds at least one of `permissions` **and**, when `roles` is not empty, at least one of `roles`; 401 without a valid session, 403 otherwise. A permission is always needed: `has_permissions([], ["Administrator"])` refuses everyone; for a role alone, use `has_roles`.
 - **Parameters:**
-  - `permissions` (List[str]): The list of permissions to check.
-  - `roles` (List[str]): The list of roles to check.
+  - `permissions` (List[str]): The permissions, one of which is needed.
+  - `roles` (List[str]): The roles, one of which is needed when not empty.
 - **Returns:** The authenticated user as a `SessionUser`.
 
 ### Exception Handling
@@ -122,7 +135,7 @@ The verifier follows the rules of the Node library:
 - **Parameters:**
   - `request` (Request): The incoming request.
   - `exc` (VariamosSecurityException): The raised exception.
-- **Returns:** A JSON response with the error details.
+- **Returns:** A JSON response with the error body described in [Error answers](#error-answers-after-005). Register it on the application: `app.add_exception_handler(VariamosSecurityException, variamos_security_exception_handler)`.
 
 ### Configuration
 
