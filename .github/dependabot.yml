@@ -28,10 +28,16 @@ updates:
       interval: "weekly"
   # The Python package of python/: its test and build tools, locked with
   # their hashes (requirements-*.txt, compiled from the .in files)
+  # 2026-12-06: no version updates (limit 0), security updates only.
+  # Dependabot reruns uv pip compile without --universal and
+  # --python-version 3.9 (#25): it drops the version markers and the lock
+  # no longer installs on Python 3.9. The locks are refreshed by hand with
+  # the command at the top of each .in file.
   - package-ecosystem: "pip"
     directory: "/python"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 0
     groups:
       python-tools:
         patterns: ["*"]
