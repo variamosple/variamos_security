@@ -2,6 +2,8 @@
 # for every Python from 3.9 (vms_projects) on:
 #   uv pip compile --universal --python-version 3.9 --generate-hashes \
 #     requirements-test.in -o requirements-test.txt
+# Refreshed by hand (add --upgrade or --upgrade-package NAME): Dependabot
+# would drop the version markers (see .github/dependabot.yml)
 pytest>=8
 # FastAPI's TestClient
 httpx>=0.27

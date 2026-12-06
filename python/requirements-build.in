@@ -2,6 +2,8 @@
 # compiled with its hashes into requirements-build.txt:
 #   uv pip compile --universal --python-version 3.9 --generate-hashes \
 #     requirements-build.in -o requirements-build.txt
+# Refreshed by hand (add --upgrade or --upgrade-package NAME): Dependabot
+# would drop the version markers (see .github/dependabot.yml)
 build
 # 77: the license as an SPDX expression (license='MIT' in setup.py)
 setuptools>=77
