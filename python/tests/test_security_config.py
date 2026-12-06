@@ -3,9 +3,21 @@ load_keys refuses to let a service start without a key it can read, as
 initKeyStore does in the Node library (src/config/SecurityConfig.test.ts).
 """
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
-from variamos_security import SecurityKeysError, get_private_key, get_public_key, load_keys
+from variamos_security import (
+    SecurityKeysError,
+    get_private_key,
+    get_public_key,
+    load_keys,
+    validate_session,
+)
+
+from .conftest import session_claims
 
 
 @pytest.fixture
@@ -18,7 +30,31 @@ def key_files(tmp_path, python_key_pair):
         "notAKey": str(not_a_key),
         "missing": str(tmp_path / "missing.pem"),
         "none": "",
+        **_other_formats(tmp_path),
     }
+
+
+def _other_formats(directory):
+    """
+    The keys of openssl (PKCS#8 and SPKI, as the services have them) and a
+    key that is not RSA.
+    """
+    rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ec_key = ec.generate_private_key(ec.SECP256R1())
+    files = {
+        "pkcs8": rsa_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ),
+        "spki": rsa_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+        ),
+        "ec": ec_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ),
+    }
+    for name, content in files.items():
+        (directory / f"{name}.pem").write_bytes(content)
+    return {name: str(directory / f"{name}.pem") for name in files}
 
 
 @pytest.fixture
@@ -95,3 +131,39 @@ def test_names_every_key_it_cannot_read(key_paths):
 
     with pytest.raises(SecurityKeysError, match="VARIAMOS_PRIVATE_KEY_PATH .*; VARIAMOS_PUBLIC_KEY_PATH "):
         load_keys()
+
+
+def test_reads_the_pkcs8_and_spki_keys_of_openssl(key_paths, key_files):
+    key_paths("pkcs8", "spki")
+
+    load_keys()
+
+    token = jwt.encode(session_claims(["Developer"], [], 900), get_private_key(), algorithm="RS256")
+    assert validate_session(token).errorCode is None
+
+
+def test_refuses_a_key_that_is_not_rsa(key_paths):
+    key_paths("none", "ec")
+
+    with pytest.raises(SecurityKeysError, match=r"VARIAMOS_PUBLIC_KEY_PATH does not lead to a readable key \(ValueError\)"):
+        load_keys()
+
+
+def test_keeps_the_public_half_of_a_private_key_given_as_the_public_key(key_paths, key_files):
+    key_paths("none", "private")
+
+    load_keys()
+
+    assert isinstance(get_public_key(), RSAPublicKey)
+    assert get_private_key() is None
+
+
+def test_verifies_with_a_public_key_given_as_the_private_key_alone(key_paths, key_files):
+    key_paths("pkcs8", "none")
+    load_keys()
+    token = jwt.encode(session_claims(["Developer"], [], 900), get_private_key(), algorithm="RS256")
+    key_paths("spki", "none")
+
+    load_keys()
+
+    assert validate_session(token).errorCode is None

@@ -9,7 +9,7 @@ import json
 import logging
 
 import pytest
-from jose import jwt
+import jwt
 
 from variamos_security import get_private_key, validate_token
 
@@ -19,7 +19,9 @@ CONTRACT = json.loads((REPOSITORY / "contract" / "token-shape.json").read_text()
 
 
 def _sign(claims):
-    return jwt.encode(claims, get_private_key().to_pem().decode("utf-8"), algorithm="RS256")
+    # The claims as they are: jwt.encode refuses to sign an iss that is not a
+    # string, and the contract needs that token to see the guards refuse it
+    return jwt.PyJWS().encode(json.dumps(claims).encode(), get_private_key(), algorithm="RS256")
 
 
 def _claims_of(case):

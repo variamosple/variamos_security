@@ -8,7 +8,7 @@ from variamos_security.config.token_lifetime import (
     DEFAULT_JWT_EXP_IN_SECONDS,
     jwt_expires_in_seconds,
 )
-from jose import jwt
+import jwt
 
 USER = SessionUser(
     id="user-1",
@@ -74,7 +74,7 @@ def test_says_it_once_per_refused_value_not_at_every_signature(monkeypatch, capl
 def test_follows_the_variable_when_signing(python_keys, monkeypatch):
     monkeypatch.setenv("VARIAMOS_JWT_EXP_IN_SECONDS", "3600")
 
-    claims = jwt.get_unverified_claims(create_jwt(USER))
+    claims = jwt.decode(create_jwt(USER), options={"verify_signature": False})
 
     assert claims["exp"] - claims["iat"] == 3600
 
@@ -86,7 +86,7 @@ def test_signs_a_token_of_900_seconds_when_the_variable_is_empty(python_keys, mo
     with caplog.at_level(logging.WARNING):
         token = create_jwt(USER)
 
-    claims = jwt.get_unverified_claims(token)
+    claims = jwt.decode(token, options={"verify_signature": False})
     assert claims["exp"] - claims["iat"] == 900
     assert REFUSED in caplog.text
     assert validate_session(token).errorCode is None

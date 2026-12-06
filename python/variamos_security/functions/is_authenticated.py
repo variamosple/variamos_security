@@ -2,7 +2,8 @@ import logging
 import re
 from typing import List, Optional
 from datetime import datetime, timezone
-from jose import jwt, JWTError
+import jwt
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from pydantic import ValidationError
 from fastapi import Request
 from variamos_security.config.security_config import get_private_key, get_public_key
@@ -107,7 +108,8 @@ def _verification_key():
     private_key = get_private_key()
     if private_key:
         logger.warning("No public key (VARIAMOS_PUBLIC_KEY_PATH): the public half of the private key verifies the session")
-        return private_key.public_key()
+        # A public key given as the private key verifies as it is
+        return private_key.public_key() if isinstance(private_key, RSAPrivateKey) else private_key
 
     return None
 
@@ -134,11 +136,16 @@ def validate_token(token: Optional[str]) -> ResponseModel[SessionInfo]:
     try:
         payload = jwt.decode(
             token,
-            key.to_pem().decode('utf-8'),
+            key,
             algorithms=JWT_ALGORITHMS,
-            options={"verify_exp": False, "verify_aud": False, "verify_iss": False, "leeway": JWT_CLOCK_TOLERANCE_SECONDS},
+            # The expiry is validate_session's, the issuer and audience
+            # claims_mode's. iat is not checked against the clock, as the
+            # Node library without maxTokenAge and python-jose before 0.2.0:
+            # SessionInfo still refuses an iat that is not a number.
+            options={"verify_exp": False, "verify_aud": False, "verify_iss": False, "verify_iat": False},
+            leeway=JWT_CLOCK_TOLERANCE_SECONDS,
         )
-    except JWTError as err:
+    except jwt.PyJWTError as err:
         logger.error("Error verifying JWT: %s", err)
         return response.with_error(401, _SESSION_ERROR)
 

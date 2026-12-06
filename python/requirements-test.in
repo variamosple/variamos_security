@@ -8,7 +8,7 @@ pytest>=8
 # FastAPI's TestClient
 httpx>=0.27
 # The dependencies of setup.py, the fastapi extra included
-# With the cryptography backend, as vms_projects installs it
-python-jose[cryptography]
+# With its crypto extra, which signs and reads the RS256 keys
+PyJWT[crypto]
 pydantic>=2
 fastapi>=0.115.0

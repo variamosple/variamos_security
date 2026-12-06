@@ -5,11 +5,12 @@ it verifies with, and the token it reads when a request carries two.
 """
 
 import logging
+import time
 
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 
 from variamos_security import (
     SessionUser,
@@ -96,7 +97,7 @@ def test_answers_401_to_another_audience_through_fastapi_when_enforced(node_toke
 
 
 def _signed(payload):
-    return jwt.encode(payload, get_private_key().to_pem().decode("utf-8"), algorithm="RS256")
+    return jwt.encode(payload, get_private_key(), algorithm="RS256")
 
 
 def test_answers_401_not_500_to_a_token_without_the_session_fields(python_keys, caplog):
@@ -113,6 +114,36 @@ def test_answers_401_not_500_to_a_token_without_the_session_fields(python_keys, 
 
 def test_answers_401_to_a_field_of_the_wrong_type(python_keys):
     token = _signed({"sub": "user-1", "name": "Ada", "userName": "ada", "email": "a@b.c", "roles": "Developer", "exp": 9999999999})
+
+    assert validate_session(token).errorCode == 401
+
+
+# --- dates of the token: as python-jose before 0.2.0 and the Node library ----
+
+SESSION = {
+    "sub": "user-1", "name": "Ada", "userName": "ada", "email": "a@b.c",
+    "roles": ["Developer"], "permissions": ["projects::query"],
+}
+
+
+def test_accepts_an_iat_ahead_of_the_clock(python_keys):
+    # The Node library checks iat against the clock only with maxTokenAge
+    now = int(time.time())
+    token = _signed({**SESSION, "iat": now + 3600, "exp": now + 7200})
+
+    assert validate_session(token).errorCode is None
+
+
+@pytest.mark.parametrize("iat", ["soon", 1.5])
+def test_answers_401_to_an_iat_that_is_not_a_whole_number(python_keys, iat):
+    token = _signed({**SESSION, "iat": iat, "exp": 9999999999})
+
+    assert validate_session(token).errorCode == 401
+
+
+def test_answers_401_to_a_token_not_valid_yet(python_keys):
+    now = int(time.time())
+    token = _signed({**SESSION, "nbf": now + 3600, "exp": now + 7200})
 
     assert validate_session(token).errorCode == 401
 

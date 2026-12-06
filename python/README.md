@@ -10,7 +10,7 @@ Install it from PyPI, with the FastAPI helpers (`is_authenticated`, `has_roles`,
 pip install "variamos-security[fastapi]"
 ```
 
-Since 0.1.0, it installs `python-jose[cryptography]` 3.4.0 or later: the versions before 3.4.0 have two security advisories, and the `cryptography` extra verifies the tokens with the `cryptography` backend instead of pure Python. A service that pins `python-jose` must allow 3.4.0 or later.
+Since 0.2.0, it installs `PyJWT[crypto]` 2.10.1 or later in place of `python-jose[cryptography]`: no version of `python-jose` fixes its last security advisory, nor any version of `ecdsa`, which it installs. The tokens it signs and the answers of the guards do not change. A service that imports `jose` itself must now declare `python-jose` in its own dependencies. From 0.1.0 to 0.2.0, it installed `python-jose[cryptography]` 3.4.0 or later.
 
 ## Session tokens signed by variamos_ms_admin (0.0.3)
 
@@ -50,7 +50,7 @@ With `variamos_security_exception_handler`, every error of `is_authenticated`, `
 | 403 | A valid session without the rights | `{"errorCode": 403, "message": "Access denied, not enough permissions."}` |
 | 500 | An error the guard did not expect | `{"errorCode": 500, "message": "Internal server error"}` |
 
-- Up to 0.0.5, the body was `{"error": {...}}`: a client that read `response.data.message` found nothing. The former body stays under `error`, empty fields as `null`, for one version: it is removed in the version after 0.1.0. Read the fields at the root.
+- Up to 0.0.5, the body was `{"error": {...}}`: a client that read `response.data.message` found nothing. The former body stays under `error`, empty fields as `null`, for one version: it is removed in a later version (0.2.0 keeps it: it only replaces `python-jose`). Read the fields at the root.
 - An error that `is_authenticated` did not expect answers 500 in this body, as in the other guards; it escaped to FastAPI before.
 
 ## Configuration
@@ -144,11 +144,11 @@ With `variamos_security_exception_handler`, every error of `is_authenticated`, `
 #### `security_config`
 
 - **Function:** `load_keys()`
-- **Description:** Loads the private key (`VARIAMOS_PRIVATE_KEY_PATH`) and the public key (`VARIAMOS_PUBLIC_KEY_PATH`), each on its own. Raises `SecurityKeysError` when a variable is set but its file is missing, unreadable or not a key, and when neither variable is set: call it at startup, without catching the error, so that a service without a key does not start. The message names the variable, never the key.
+- **Description:** Loads the private key (`VARIAMOS_PRIVATE_KEY_PATH`) and the public key (`VARIAMOS_PUBLIC_KEY_PATH`), each on its own. Raises `SecurityKeysError` when a variable is set but its file is missing, unreadable or not an RSA key in PEM (PKCS#1, PKCS#8 or SubjectPublicKeyInfo), and when neither variable is set: call it at startup, without catching the error, so that a service without a key does not start. The message names the variable, never the key.
 - **Function:** `get_private_key()`
-- **Description:** Returns the private key.
+- **Description:** Returns the private key, or `None` when none is loaded. Since 0.2.0, it is a `cryptography` RSA key (`RSAPrivateKey`), not a `python-jose` key: it has no `to_pem()`, and `jwt.encode` of PyJWT takes it as it is.
 - **Function:** `get_public_key()`
-- **Description:** Returns the public key.
+- **Description:** Returns the public key, or `None` when none is loaded. Since 0.2.0, it is a `cryptography` RSA key (`RSAPublicKey`), the public half of a private key given in `VARIAMOS_PUBLIC_KEY_PATH`.
 
 ## Models
 
