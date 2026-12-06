@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   checks:
-    uses: variamosple/.github/.github/workflows/npm-package-ci.yml@v1
+    uses: variamosple/.github/.github/workflows/npm-package-ci.yml@v2
 
   # jose 6 is an ES module that the CommonJS build loads with require: Node
   # runs that without a flag from 20.19 only. The package is built with the
