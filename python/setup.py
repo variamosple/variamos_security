@@ -4,12 +4,14 @@ from setuptools import setup, find_packages
 
 setup(
     name='variamos_security', 
-    version='0.1.0',
+    version='0.2.0',
     packages=find_packages(include=["variamos_security", "variamos_security.*"]),
     install_requires=[
-        # 3.4.0 fixes two advisories of the earlier versions; the cryptography
-        # extra verifies with the cryptography backend, not in pure Python
-        'python-jose[cryptography]>=3.4.0',
+        # PyJWT since 0.2.0, in place of python-jose, which no version fixes
+        # (nor its dependency ecdsa). 2.10.1: sub and jti checked as
+        # python-jose did, and the advisory of 2.10.0 fixed. The crypto
+        # extra brings cryptography, which signs and reads the RS256 keys.
+        'PyJWT[crypto]>=2.10.1',
         # The models use the Pydantic 2 API (model_dump)
         'pydantic>=2',
     ],

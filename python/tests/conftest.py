@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-import rsa
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -81,9 +82,18 @@ def _use_keys(monkeypatch, private_path, public_path):
 def python_key_pair(tmp_path_factory):
     """A key pair of the tests alone, written as the services read theirs."""
     directory = tmp_path_factory.mktemp("python-keys")
-    public_key, private_key = rsa.newkeys(2048)
-    (directory / "private.pem").write_bytes(private_key.save_pkcs1())
-    (directory / "public.pem").write_bytes(public_key.save_pkcs1())
+    # PKCS#1, as rsa.newkeys wrote them before 0.2.0 (the PKCS#8 and SPKI
+    # keys of openssl: test_security_config and the Node keys)
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    (directory / "private.pem").write_bytes(private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ))
+    (directory / "public.pem").write_bytes(private_key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.PKCS1,
+    ))
     return directory
 
 

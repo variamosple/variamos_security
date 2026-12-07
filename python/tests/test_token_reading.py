@@ -11,7 +11,7 @@ import re
 import time
 
 import pytest
-from jose import jwt
+import jwt
 
 from variamos_security import (
     bearer_token,
@@ -28,7 +28,7 @@ CONTRACT = json.loads((REPOSITORY / "contract" / "token-reading.json").read_text
 
 @pytest.fixture
 def tokens(python_keys):
-    key = get_private_key().to_pem().decode("utf-8")
+    key = get_private_key()
 
     def sign(roles, permissions, expires_in):
         return jwt.encode(session_claims(roles, permissions, expires_in), key, algorithm="RS256")

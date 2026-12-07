@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Union
-from jose import jwt
+import jwt
 from variamos_security.config.security_config import get_private_key
 from variamos_security.config.token_claims import audience_host, jwt_audience, jwt_issuer
 from variamos_security.config.token_lifetime import jwt_expires_in_seconds
@@ -45,5 +45,5 @@ def create_jwt(user: SessionUser, aud: Optional[Union[str, List[str]]] = None) -
         "aud": [jwt_audience(), host] if host else jwt_audience(),
     }
 
-    token = jwt.encode(payload, key.to_pem().decode('utf-8'), algorithm='RS256')
+    token = jwt.encode(payload, key, algorithm='RS256')
     return token
