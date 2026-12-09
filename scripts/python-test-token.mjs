@@ -4,8 +4,9 @@
 // of the test alone, whose private key is written to a temporary folder of
 // its own and removed once read. Prints on stdout
 // {"publicKey": ..., "tokens": {"session": ..., "otherIssuer": ...,
-// "otherAudience": ..., "expired": ...}}; "expired" is signed with the clock
-// an hour back, so it expired 45 minutes ago.
+// "otherAudience": ..., "expired": ..., "refreshed": ...}}; "expired" is
+// signed with the clock an hour back, so it expired 45 minutes ago;
+// "refreshed" keeps a sign-in of three days ago (auth_time, 0.3.0).
 //
 // It loads dist/index.js, the CommonJS build the services require (the only
 // entry of package.json), not the ES module copy that nobody loads.
@@ -48,7 +49,7 @@ try {
   const signedWith = (claims) => {
     process.env.VARIAMOS_JWT_ISSUER = claims.issuer ?? "";
     process.env.VARIAMOS_JWT_AUDIENCE = claims.audience ?? "";
-    return createJwt(user, "app.variamos.com");
+    return createJwt(user, "app.variamos.com", { authTime: claims.authTime });
   };
   // createJwt reads the clock of Date.now
   const signedAnHourAgo = async (sign) => {
@@ -65,6 +66,9 @@ try {
     otherIssuer: await signedWith({ issuer: "another-issuer" }),
     otherAudience: await signedWith({ audience: "another-platform" }),
     expired: await signedAnHourAgo(() => signedWith({})),
+    refreshed: await signedWith({
+      authTime: Math.floor(Date.now() / 1000) - 3 * 24 * 3600,
+    }),
   };
   process.stdout.write(JSON.stringify({ publicKey, tokens }));
 } finally {

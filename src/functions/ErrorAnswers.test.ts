@@ -106,7 +106,7 @@ describe("the error answer contract shared with Python", () => {
   }
 });
 
-describe("the fields kept for one version", () => {
+describe("the fields kept until a breaking release", () => {
   it("a 500 still holds errorMessage", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 

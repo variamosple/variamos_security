@@ -164,6 +164,54 @@ describe("createJwt", () => {
     expect((await validateSession(token)).errorCode).toBeUndefined();
   });
 
+  it("sets the time of the sign-in to the time of issue by default", async () => {
+    const payload = payloadOf(await createJwt(user, "app.variamos.com"));
+
+    expect(payload.auth_time).toBe(payload.iat);
+  });
+
+  it("keeps the time of the original sign-in of a refreshed token", async () => {
+    const signedIn = now() - 3 * 24 * 3600;
+
+    const payload = payloadOf(
+      await createJwt(user, "app.variamos.com", { authTime: signedIn }),
+    );
+
+    expect(payload.auth_time).toBe(signedIn);
+    expect(Number(payload.iat)).toBeGreaterThanOrEqual(now() - 1);
+    expect(Number(payload.exp) - Number(payload.iat)).toBe(900);
+  });
+
+  it("accepts a time of sign-in within the clock tolerance", async () => {
+    const payload = payloadOf(
+      await createJwt(user, undefined, {
+        authTime: now() + 10,
+      }),
+    );
+
+    expect(Number(payload.auth_time)).toBeGreaterThan(Number(payload.iat));
+  });
+
+  it("refuses a time of sign-in that is not a past time in whole seconds", async () => {
+    const { error } = quietly();
+
+    for (const authTime of [
+      0,
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      now() + 3600,
+    ]) {
+      await expect(createJwt(user, undefined, { authTime })).rejects.toThrow(
+        "Error on jwt creation",
+      );
+    }
+    expect(error).toHaveBeenCalledWith(
+      "authTime is not a past time in whole seconds",
+    );
+  });
+
   it("keeps the protected header of the previous signer", async () => {
     const header = JSON.parse(
       Buffer.from((await createJwt(user)).split(".")[0], "base64url").toString(
@@ -184,6 +232,35 @@ describe("validateToken", () => {
       expect(response.errorCode).toBeUndefined();
       expect(response.data?.sub).toBe("user-1");
     }
+  });
+
+  it("returns the time of the original sign-in", async () => {
+    const signedIn = now() - 3600;
+
+    const response = await validateSession(
+      await createJwt(user, "app.variamos.com", { authTime: signedIn }),
+    );
+
+    expect(response.errorCode).toBeUndefined();
+    expect(response.data?.auth_time).toBe(signedIn);
+  });
+
+  it("leaves out a time of sign-in that is not a whole number, without refusing the token", async () => {
+    for (const authTime of ["yesterday", 1.5, -1, null]) {
+      const response = await validateSession(
+        await signed(claims({ auth_time: authTime })),
+      );
+
+      expect(response.errorCode).toBeUndefined();
+      expect(response.data?.auth_time).toBeUndefined();
+    }
+  });
+
+  it("has no time of sign-in for a token issued before 0.3.0", async () => {
+    const response = await validateSession(await signed(claims()));
+
+    expect(response.errorCode).toBeUndefined();
+    expect(response.data?.auth_time).toBeUndefined();
   });
 
   it("refuses a token signed by another key", async () => {

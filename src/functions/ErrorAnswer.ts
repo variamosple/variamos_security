@@ -20,7 +20,7 @@ export const sendError = (
 /**
  * Sends the answer of a guard to an error it did not expect: a 500, never a
  * 401, which would sign the user out for a failure of the service.
- * `errorMessage` was the whole body up to 0.1.1: kept for one version.
+ * `errorMessage` was the whole body up to 0.1.1: kept until a breaking release.
  */
 export const sendInternalError = (response: Response) =>
   response.status(500).json({
