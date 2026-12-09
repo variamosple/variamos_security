@@ -22,6 +22,9 @@ export interface SessionInfo {
   aud?: string | string[];
   iat?: number;
   exp?: number;
+  // When the user signed in, kept when the session is refreshed (0.3.0);
+  // a token issued before has none
+  auth_time?: number;
 }
 
 export type Nullable<T> = T | null | undefined;

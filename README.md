@@ -57,6 +57,16 @@ An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: s
 
 `validateToken` still returns an expired token, so the admin service can refresh it. Its signature, issuer and audience are checked as for any other token. `validateSession` refuses it.
 
+### Time of the original sign-in (0.3.0)
+
+A session token carries `auth_time`, the time the user signed in, in seconds since the epoch (the name of OpenID Connect). It lets the issuer bound how long a session lasts in all, however often it is refreshed: `iat` is new at each refresh, `auth_time` is not.
+
+- `createJwt(user, aud)` sets `auth_time` to the time of issue (`iat`): a new sign-in needs nothing more.
+- `createJwt(user, aud, { authTime })` keeps the time of a token being refreshed: give the `auth_time` of the old token. A token issued before 0.3.0 has none: leave `authTime` out, and the refreshed token gets one from then on.
+- `authTime` must be a whole number of seconds above 0, not later than now beyond the clock tolerance (30 seconds); any other value makes `createJwt` reject, as for a missing user.
+- `validateToken` and `validateSession` return it in `auth_time` when it is a whole number of seconds above 0, and leave it out otherwise. They do not refuse a token for it, with or without it (`contract/token-shape.json`): the Python package does not read it.
+- The library sets no maximum: the issuer (`variamos_ms_admin`) refuses to refresh a session whose `auth_time` is too old. The other services are not concerned; they keep refusing a token at its `exp`.
+
 ### Reading the session token (0.2.0)
 
 `isAuthenticated`, `hasRoles` and `hasPermissions` read the same tokens as the Python package, in the same order (`contract/token-reading.json`, played by the tests of both):
@@ -84,7 +94,7 @@ Every error of `isAuthenticated`, `hasRoles` and `hasPermissions` has one body, 
 
 - A client decides on the HTTP status, or on `errorCode`, which is the same number. The codes in letters (`"UNAUTHORIZED_ACCESS"`, `"FORBIDDEN"`) belong to the routes of `variamos_ms_admin`, not to these guards. Show `message` to the user; its words may change.
 - An error that `isAuthenticated` did not expect answers 500, as in the other guards; it answered 401 before, which signed the user out for a failure of the service.
-- Kept for one version, beside these fields: the 500 of `hasRoles` and `hasPermissions` still holds `errorMessage`, its whole body up to 0.1.1. It is removed in the version after 0.2.0.
+- Kept for one version, beside these fields: the 500 of `hasRoles` and `hasPermissions` still holds `errorMessage`, its whole body up to 0.1.1. It will be removed in a release that announces the change as breaking, not in a minor one.
 
 Ensure that these environment variables are set in your environment or in a `.env` file if you are using a package like `dotenv` to manage environment variables.
 

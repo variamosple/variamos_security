@@ -1,5 +1,5 @@
 {
-  "description": "Which genuine tokens (signed by the platform key, not expired, with the platform issuer and audience) are sessions, and with which status each guard answers them. The Node tests (src/functions/TokenContract.test.ts) and the Python tests (python/tests/test_token_shape.py) sign every case with their own library and play it on their own guards. A case starts from the session sub user-1, name Ada, userName ada, email ada@example.com, roles [Developer], permissions [projects::query]; set replaces or adds claims, remove deletes them. Guards: authenticated (isAuthenticated), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
+  "description": "Which genuine tokens (signed by the platform key, not expired, with the platform issuer and audience) are sessions, and with which status each guard answers them. The Node tests (src/functions/TokenContract.test.ts) and the Python tests (python/tests/test_token_shape.py) sign every case with their own library and play it on their own guards. A case starts from the session sub user-1, name Ada, userName ada, email ada@example.com, roles [Developer], permissions [projects::query]; set replaces or adds claims, remove deletes them. auth_time, the time of the original sign-in that createJwt writes since 0.3.0, is not part of the shape: a session is the same with or without it, whatever its value (the Node library returns it when it is a whole number of seconds, the Python package does not read it). Guards: authenticated (isAuthenticated), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
   "cases": [
     {
       "name": "a complete session",
@@ -79,6 +79,16 @@
       "name": "empty roles and permissions",
       "set": { "roles": [], "permissions": [] },
       "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+    },
+    {
+      "name": "with the time of the original sign-in",
+      "set": { "auth_time": 1767225600 },
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+    },
+    {
+      "name": "a time of sign-in that is not a number",
+      "set": { "auth_time": "yesterday" },
+      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
     },
     {
       "name": "an issuer that is not a string",

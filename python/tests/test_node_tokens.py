@@ -80,3 +80,16 @@ def test_reads_the_node_header_when_the_node_cookie_is_stale(node_tokens):
 
     assert stale_alone.status_code == 401
     assert with_header.status_code == 200
+
+
+def test_accepts_a_node_token_that_keeps_its_original_sign_in(node_tokens):
+    # createJwt writes auth_time since 0.3.0, and keeps it when the session
+    # is refreshed: one claim more, which this package does not read
+    client = _app("projects::query")
+
+    response = client.get(
+        "/projects", headers={"Authorization": f"Bearer {node_tokens['refreshed']}"}
+    )
+
+    assert response.status_code == 200
+    assert validate_session(node_tokens["refreshed"]).data.sub == "user-1"

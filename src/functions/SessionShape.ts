@@ -18,6 +18,9 @@ const isOptionalString = (value: unknown): value is string | null | undefined =>
 const isOptionalList = (value: unknown): value is string[] | null | undefined =>
   isAbsent(value) || isStringList(value);
 
+const isTime = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
 const isOptionalAudience = (
   value: unknown,
 ): value is string | string[] | null | undefined =>
@@ -30,7 +33,10 @@ const isOptionalAudience = (
  * `userName` and `email` strings; `roles` and `permissions` lists of strings,
  * which may be absent; `iss` a string and `aud` a string or a list of
  * strings, which may be absent. Whether the issuer and the audience are the
- * expected ones is checked apart (`claimsProblem`).
+ * expected ones is checked apart (`claimsProblem`). `auth_time`, the time of
+ * the original sign-in (0.3.0), is returned when it is a whole number of
+ * seconds; otherwise it is left out, and the token is not refused for it:
+ * the Python package does not read it.
  */
 export const sessionInfoOf = (payload: JWTPayload): SessionInfo | string[] => {
   const invalid: string[] = [];
@@ -76,5 +82,6 @@ export const sessionInfoOf = (payload: JWTPayload): SessionInfo | string[] => {
     aud: aud ?? undefined,
     iat: payload.iat,
     exp: payload.exp,
+    auth_time: isTime(payload.auth_time) ? payload.auth_time : undefined,
   };
 };

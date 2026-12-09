@@ -66,7 +66,7 @@ export const validateRolesAndPermissions = async (
  * - Responds `401` with `{ errorCode: 401, message }` without a valid session.
  * - Responds `403` with `{ errorCode: 403, message }` without the rights.
  * - Responds `500` with `{ errorCode: 500, message }` to an error it did not
- *   expect (and `errorMessage`, kept for one version).
+ *   expect (and `errorMessage`, kept until a breaking release).
  *
  * @param {string[]} permissions - The permissions, one of which is needed.
  * @param {string[]} roles - The roles, one of which is needed when not empty.
