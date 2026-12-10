@@ -7,6 +7,8 @@ from variamos_security.config.token_claims import (
     audience_host,
     claims_mode,
     claims_problem,
+    jwt_audience,
+    jwt_issuer,
 )
 
 
@@ -63,3 +65,81 @@ def test_counts_an_unknown_mode_as_warn_and_says_it_once(monkeypatch, caplog):
 )
 def test_finds_the_host_of_an_audience(aud, host):
     assert audience_host(aud) == host
+
+
+# The empty-claim warning is given once per process: each test starts afresh
+@pytest.fixture
+def no_empty_claim_logged_yet(monkeypatch):
+    monkeypatch.setattr(token_claims, "_empty_claim_logged", set())
+
+
+CLAIM_VARIABLES = [
+    ("VARIAMOS_JWT_ISSUER", jwt_issuer, "variamos_ms_admin"),
+    ("VARIAMOS_JWT_AUDIENCE", jwt_audience, "variamos-platform"),
+]
+
+
+@pytest.mark.usefixtures("no_empty_claim_logged_yet")
+@pytest.mark.parametrize("name, read, default", CLAIM_VARIABLES)
+def test_is_the_default_without_the_variable_silently(monkeypatch, caplog, name, read, default):
+    monkeypatch.delenv(name, raising=False)
+
+    with caplog.at_level(logging.WARNING):
+        assert read() == default
+
+    assert caplog.text == ""
+
+
+@pytest.mark.usefixtures("no_empty_claim_logged_yet")
+@pytest.mark.parametrize("name, read, default", CLAIM_VARIABLES)
+def test_reads_a_value_without_its_surrounding_spaces_silently(monkeypatch, caplog, name, read, default):
+    monkeypatch.setenv(name, "  value-x ")
+
+    with caplog.at_level(logging.WARNING):
+        assert read() == "value-x"
+
+    assert caplog.text == ""
+
+
+@pytest.mark.usefixtures("no_empty_claim_logged_yet")
+@pytest.mark.parametrize("value", ["", "   "])
+@pytest.mark.parametrize("name, read, default", CLAIM_VARIABLES)
+def test_uses_the_default_for_an_empty_value_and_says_it_naming_the_variable(
+    monkeypatch, caplog, name, read, default, value
+):
+    monkeypatch.setenv(name, value)
+
+    with caplog.at_level(logging.WARNING):
+        assert read() == default
+
+    assert [record.getMessage() for record in caplog.records] == [
+        f'{name} is set but empty: "{default}" is used'
+    ]
+
+
+@pytest.mark.usefixtures("no_empty_claim_logged_yet")
+@pytest.mark.parametrize("name, read, default", CLAIM_VARIABLES)
+def test_says_it_once_per_process_not_at_every_token(monkeypatch, caplog, name, read, default):
+    with caplog.at_level(logging.WARNING):
+        monkeypatch.setenv(name, "")
+        read()
+        read()
+        monkeypatch.setenv(name, " ")
+        read()
+
+    assert len(caplog.records) == 1
+
+
+@pytest.mark.usefixtures("no_empty_claim_logged_yet")
+def test_gives_an_empty_issuer_and_an_empty_audience_their_own_warning(monkeypatch, caplog):
+    monkeypatch.setenv("VARIAMOS_JWT_ISSUER", "")
+    monkeypatch.setenv("VARIAMOS_JWT_AUDIENCE", "")
+
+    with caplog.at_level(logging.WARNING):
+        assert claims_problem({}) == "no issuer (iss)"
+        assert claims_problem({"iss": "variamos_ms_admin", "aud": ["variamos-platform", "host"]}) is None
+
+    assert [record.getMessage() for record in caplog.records] == [
+        'VARIAMOS_JWT_ISSUER is set but empty: "variamos_ms_admin" is used',
+        'VARIAMOS_JWT_AUDIENCE is set but empty: "variamos-platform" is used',
+    ]

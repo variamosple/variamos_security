@@ -26,7 +26,7 @@ Version 0.0.2 of this package read `aud` as a string only: such a token failed i
 The verifier follows the rules of the Node library:
 
 - **Signature**: RS256 only, with the public key (`VARIAMOS_PUBLIC_KEY_PATH`). With the private key alone, its public half is used and a warning is logged.
-- **Issuer and audience**: the issuer must be `VARIAMOS_JWT_ISSUER` (`variamos_ms_admin` by default) and the audience must hold `VARIAMOS_JWT_AUDIENCE` (`variamos-platform` by default). `VARIAMOS_JWT_CLAIMS_MODE` says what happens to a token whose issuer or audience is wrong or missing:
+- **Issuer and audience**: the issuer must be `VARIAMOS_JWT_ISSUER` (`variamos_ms_admin` by default) and the audience must hold `VARIAMOS_JWT_AUDIENCE` (`variamos-platform` by default). Since 0.2.1, either variable set but empty (or spaces only) still counts as the default, and a warning names the variable once per process (`VARIAMOS_JWT_ISSUER is set but empty: "variamos_ms_admin" is used`), as in the Node library 0.3.1; an absent variable stays silent. `VARIAMOS_JWT_CLAIMS_MODE` says what happens to a token whose issuer or audience is wrong or missing:
 
 | Value | Effect |
 | --- | --- |
