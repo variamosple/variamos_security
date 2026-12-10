@@ -27,14 +27,32 @@ const MODE_NAMES: ReadonlySet<string> = new Set(MODES);
 const isClaimsMode = (value: string): value is ClaimsMode =>
   MODE_NAMES.has(value);
 let unknownModeLogged = false;
+const emptyClaimLogged = new Set<string>();
+
+/**
+ * The value of a claim variable, or its default. A variable that is set but
+ * empty (or spaces only) also gets the default, and a warning names it once
+ * per process; an absent variable stays silent.
+ */
+const claimFromEnv = (name: string, fallback: string): string => {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const value = raw.trim();
+  if (value) return value;
+  if (!emptyClaimLogged.has(name)) {
+    emptyClaimLogged.add(name);
+    console.warn(`${name} is set but empty: "${fallback}" is used`);
+  }
+  return fallback;
+};
 
 /** `VARIAMOS_JWT_ISSUER`, or the default issuer. */
 export const jwtIssuer = (): string =>
-  process.env.VARIAMOS_JWT_ISSUER?.trim() || DEFAULT_JWT_ISSUER;
+  claimFromEnv("VARIAMOS_JWT_ISSUER", DEFAULT_JWT_ISSUER);
 
 /** `VARIAMOS_JWT_AUDIENCE`, or the default platform audience. */
 export const jwtAudience = (): string =>
-  process.env.VARIAMOS_JWT_AUDIENCE?.trim() || DEFAULT_JWT_AUDIENCE;
+  claimFromEnv("VARIAMOS_JWT_AUDIENCE", DEFAULT_JWT_AUDIENCE);
 
 /** `VARIAMOS_JWT_CLAIMS_MODE`; an unknown value counts as `warn`. */
 export const claimsMode = (): ClaimsMode => {

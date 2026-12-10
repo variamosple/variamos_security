@@ -51,6 +51,8 @@ Every VariaMos service accepts the same session token (single sign-on). Besides 
 
 An unknown value counts as `warn`. Tokens issued before 0.0.17 have no issuer: switch a service to `enforce` only once the issuer runs 0.0.17 and those tokens have expired.
 
+Since 0.3.1, `VARIAMOS_JWT_ISSUER` or `VARIAMOS_JWT_AUDIENCE` set but empty (or spaces only) still counts as the default, and a warning names the variable once per process (`VARIAMOS_JWT_ISSUER is set but empty: "variamos_ms_admin" is used`). An absent variable stays silent.
+
 ### Lifetime of session tokens (0.1.1)
 
 `VARIAMOS_JWT_EXP_IN_SECONDS` sets how long a token of `createJwt` lasts, 900 seconds (15 minutes) by default. It must be a whole number of seconds above 0, spaces around it aside. Any other value (empty, not a number, negative, `0`, a decimal such as `1.5`, `1e3`) counts as the default, and a warning names it once (`VARIAMOS_JWT_EXP_IN_SECONDS "..." is not a whole number of seconds above 0: 900 is used`). Before 0.1.1, an empty value signed tokens that were expired at once.
