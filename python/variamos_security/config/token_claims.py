@@ -7,7 +7,7 @@ sign-on), so the audience names the platform, not one service.
 
 import logging
 import os
-from typing import Any, List, Mapping, Optional
+from typing import Any, List, Mapping, Optional, Set
 
 logger = logging.getLogger(__name__)
 
@@ -26,16 +26,35 @@ JWT_CLOCK_TOLERANCE_SECONDS = 30
 CLAIMS_MODES = ("off", "warn", "enforce")
 
 _unknown_mode_logged = False
+_empty_claim_logged: Set[str] = set()
+
+
+def _claim_from_env(name: str, default: str) -> str:
+    """
+    The value of a claim variable, or its default. A variable that is set but
+    empty (or spaces only) also gets the default, and a warning names it once
+    per process; an absent variable stays silent.
+    """
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    value = raw.strip()
+    if value:
+        return value
+    if name not in _empty_claim_logged:
+        _empty_claim_logged.add(name)
+        logger.warning('%s is set but empty: "%s" is used', name, default)
+    return default
 
 
 def jwt_issuer() -> str:
     """VARIAMOS_JWT_ISSUER, or the default issuer."""
-    return os.getenv("VARIAMOS_JWT_ISSUER", "").strip() or DEFAULT_JWT_ISSUER
+    return _claim_from_env("VARIAMOS_JWT_ISSUER", DEFAULT_JWT_ISSUER)
 
 
 def jwt_audience() -> str:
     """VARIAMOS_JWT_AUDIENCE, or the default platform audience."""
-    return os.getenv("VARIAMOS_JWT_AUDIENCE", "").strip() or DEFAULT_JWT_AUDIENCE
+    return _claim_from_env("VARIAMOS_JWT_AUDIENCE", DEFAULT_JWT_AUDIENCE)
 
 
 def claims_mode() -> str:
