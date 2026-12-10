@@ -2,6 +2,12 @@
 
 Changes of the npm package `@variamosple/variamos-security`. The Python package `variamos-security` has its own versions and tags (`python-vX.Y.Z`, [python/README.md](python/README.md)). Each version is described in detail in the section of the [README](README.md) that bears its number.
 
+## 0.3.1
+
+Changed, nothing to do for a service:
+
+- **Empty issuer or audience**: `VARIAMOS_JWT_ISSUER` or `VARIAMOS_JWT_AUDIENCE` set but empty (or spaces only) still counts as the default, as before, and now a warning names the variable once per process. An absent variable stays silent. See [Issuer, audience and algorithm of session tokens](README.md#issuer-audience-and-algorithm-of-session-tokens-0017).
+
 ## 0.3.0
 
 Added, nothing changes for a service that does not use it:

@@ -29,7 +29,9 @@
     "testpaths",
     "venv",
     "httpx",
-    "pydantic"
+    "pydantic",
+    "rollup",
+    "tsup"
   ],
   "ignorePaths": [
     "node_modules/**",

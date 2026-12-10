@@ -11,10 +11,13 @@ updates:
         update-types: ["minor", "patch"]
     # Majors on hold, as in the admin module repositories
     ignore:
-      # TypeScript 7 removes the compiler API that Stryker's checker uses
+      # TypeScript 7 removes the compiler API that rollup-plugin-dts needs
+      # to write the type files (the dts build of tsup)
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # Vitest 5 breaks Stryker's Vitest runner
+      # Vitest 4, as in the admin module repositories (one version for the
+      # team): Stryker, their quality gate, does not run Vitest 5 yet. This
+      # library has no Stryker; it moves first once Stryker runs Vitest 5
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@vitest/*"
