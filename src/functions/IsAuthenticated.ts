@@ -21,7 +21,7 @@ const BEARER = /^Bearer +(\S+)\s*$/i;
  * of the scheme, or an empty string when the header does not start with it.
  */
 export const bearerToken = (header?: string): string =>
-  header?.match(BEARER)?.[1] ?? "";
+  BEARER.exec(header ?? "")?.[1] ?? "";
 
 // A service without cookie-parser has no request.cookies
 const cookieToken = (request: Request): string =>
