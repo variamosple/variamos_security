@@ -4,7 +4,7 @@ This library provides security functionalities for the VariaMos platform, includ
 
 ## Installation
 
-Install it from PyPI, with the FastAPI helpers (`is_authenticated`, `has_roles`, `has_permissions`):
+Install it from PyPI, with the FastAPI helpers (`is_authenticated`, `is_named_account`, `has_roles`, `has_permissions`):
 
 ```bash
 pip install "variamos-security[fastapi]"
@@ -25,7 +25,7 @@ Version 0.0.2 of this package read `aud` as a string only: such a token failed i
 
 The verifier follows the rules of the Node library:
 
-- **Signature**: RS256 only, with the public key (`VARIAMOS_PUBLIC_KEY_PATH`). With the private key alone, its public half is used and a warning is logged.
+- **Signature**: RS256 only, with the current public key (`VARIAMOS_PUBLIC_KEY_PATH`) first and an optional previous public key (`VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH`) only on a signature mismatch during zero-downtime key rotation. With the private key alone, its public half is derived once during `load_keys()` and cached (with a single warning logged at startup).
 - **Issuer and audience**: the issuer must be `VARIAMOS_JWT_ISSUER` (`variamos_ms_admin` by default) and the audience must hold `VARIAMOS_JWT_AUDIENCE` (`variamos-platform` by default). Since 0.2.1, either variable set but empty (or spaces only) still counts as the default, and a warning names the variable once per process (`VARIAMOS_JWT_ISSUER is set but empty: "variamos_ms_admin" is used`), as in the Node library 0.3.1; an absent variable stays silent. `VARIAMOS_JWT_CLAIMS_MODE` says what happens to a token whose issuer or audience is wrong or missing:
 
 | Value | Effect |
@@ -34,7 +34,7 @@ The verifier follows the rules of the Node library:
 | `warn` (default) | The token is accepted and the reason is logged (`JWT accepted although ...`). |
 | `enforce` | The token is refused with a 401 (`JWT refused: ...`). |
 
-- **Session fields**: a genuine token without the fields of a session (`sub`, `name`, `userName`, `email`), with an empty `sub`, or with a field of the wrong type, is refused with a 401, not a 500. The log names the fields, never their values. A session without `roles` or `permissions` answers 403 to `has_roles` and `has_permissions`, not 500. The Node library refuses the same shapes (`contract/token-shape.json`, played by the tests of both).
+- **Session fields**: a genuine token without the fields of a session (`sub`, `name`, `userName`, `email`), with an empty `sub`, with `iat`/`exp` that is not a safe whole integer (strings, decimals, booleans and `null` are refused), or with a field of the wrong type, is refused with a 401, not a 500. The log names the fields, never their values. A session without `roles` or `permissions` answers 403 to `has_roles` and `has_permissions`, not 500. The Node library refuses the same shapes (`contract/token-shape.json`, played by the tests of both).
 - **Cookie and header**: the `authToken` cookie is read first. When it is refused as unauthenticated (expired, invalid), the `Authorization: Bearer` header is tried. A valid cookie without the permission answers 403: the header is not tried to gain rights. The header must start with `Bearer`, in any case, followed by the token (`bearer_token`); the token alone gives no token. The Node library reads the same way (`contract/token-reading.json`, played by the tests of both).
 - **Clock tolerance**: `validate_session` accepts a token up to 30 seconds after its expiry, for the clock difference between services. `is_session_expired(exp)` has no tolerance, so the issuer refreshes a token as soon as it expires; `is_session_expired(exp, seconds)` applies one.
 
@@ -42,7 +42,7 @@ The verifier follows the rules of the Node library:
 
 ## Error answers (0.1.0)
 
-With `variamos_security_exception_handler`, every error of `is_authenticated`, `has_roles` and `has_permissions` has one body, the same as the Node library (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no empty field.
+With `variamos_security_exception_handler`, every error of `is_authenticated`, `is_named_account`, `has_roles` and `has_permissions` has one body, the same as the Node library (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no empty field.
 
 | Status | When | Body |
 | --- | --- | --- |
@@ -76,6 +76,10 @@ With `variamos_security_exception_handler`, every error of `is_authenticated`, `
      ```env
      VARIAMOS_PUBLIC_KEY_PATH=./jwtRS256.key.pub
      ```
+   - Optionally set `VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH` during a zero-downtime key rotation:
+     ```env
+     VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH=./jwtRS256.previous.key.pub
+     ```
    - Set the `VARIAMOS_JWT_EXP_IN_SECONDS` in your environment (optional, default is 900 seconds):
      ```env
      VARIAMOS_JWT_EXP_IN_SECONDS=900
@@ -99,6 +103,14 @@ With `variamos_security_exception_handler`, every error of `is_authenticated`, `
 
 - **Function:** `is_authenticated(request: Request) -> SessionUser`
 - **Description:** Validates the session and returns the authenticated user; 401 without a valid session.
+- **Parameters:**
+  - `request` (Request): The incoming request.
+- **Returns:** The authenticated user as a `SessionUser`.
+
+#### `is_named_account`
+
+- **Function:** `is_named_account(request: Request) -> SessionUser`
+- **Description:** Validates the session and refuses guest-only sessions (holding only the `Guest` role, case-insensitive); 401 without a valid session, 403 for a guest-only session.
 - **Parameters:**
   - `request` (Request): The incoming request.
 - **Returns:** The authenticated user as a `SessionUser`.
@@ -144,11 +156,15 @@ With `variamos_security_exception_handler`, every error of `is_authenticated`, `
 #### `security_config`
 
 - **Function:** `load_keys()`
-- **Description:** Loads the private key (`VARIAMOS_PRIVATE_KEY_PATH`) and the public key (`VARIAMOS_PUBLIC_KEY_PATH`), each on its own. Raises `SecurityKeysError` when a variable is set but its file is missing, unreadable or not an RSA key in PEM (PKCS#1, PKCS#8 or SubjectPublicKeyInfo), and when neither variable is set: call it at startup, without catching the error, so that a service without a key does not start. The message names the variable, never the key.
+- **Description:** Loads the private key (`VARIAMOS_PRIVATE_KEY_PATH`), the current public key (`VARIAMOS_PUBLIC_KEY_PATH`), and the optional previous public key (`VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH`), each on its own. When `VARIAMOS_PUBLIC_KEY_PATH` is absent and a private key is loaded, its public half is derived once here and cached (with a single warning). Raises `SecurityKeysError` when any configured variable points to a missing, unreadable or non-RSA key in PEM (PKCS#1, PKCS#8 or SubjectPublicKeyInfo), and when neither `VARIAMOS_PUBLIC_KEY_PATH` nor `VARIAMOS_PRIVATE_KEY_PATH` is set: call it at startup, without catching the error, so that a service without a primary key does not start. The message names the variable, never the key or its path.
 - **Function:** `get_private_key()`
 - **Description:** Returns the private key, or `None` when none is loaded. Since 0.2.0, it is a `cryptography` RSA key (`RSAPrivateKey`), not a `python-jose` key: it has no `to_pem()`, and `jwt.encode` of PyJWT takes it as it is.
 - **Function:** `get_public_key()`
 - **Description:** Returns the public key, or `None` when none is loaded. Since 0.2.0, it is a `cryptography` RSA key (`RSAPublicKey`), the public half of a private key given in `VARIAMOS_PUBLIC_KEY_PATH`.
+- **Function:** `get_previous_public_key()`
+- **Description:** Returns the optional previous RSA public key loaded from `VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH`, or `None`.
+- **Function:** `get_verification_keys()`
+- **Description:** Returns the cached RSA public keys used for verification in priority order (current or derived public key first, optional previous public key second).
 
 ## Models
 

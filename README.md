@@ -26,9 +26,14 @@ To configure the key management, you need to set the following environment varia
   VARIAMOS_PRIVATE_KEY_PATH=path/to/private-key.pem
   ```
 
-- **`VARIAMOS_PUBLIC_KEY_PATH`**: The path to the public key file used for verifying JWT tokens. This file should be in PEM format. For example:
+- **`VARIAMOS_PUBLIC_KEY_PATH`**: The path to the public key file used for verifying JWT tokens. This file should be in PEM format (RSA). For example:
   ```sh
   VARIAMOS_PUBLIC_KEY_PATH=path/to/public-key.pem
+  ```
+
+- **`VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH`** *(optional)*: The path to the previous RSA public key file during a zero-downtime key rotation. Verification always tries the current public key first (or the cached public half derived from the private key when `VARIAMOS_PUBLIC_KEY_PATH` is absent) and falls back to the previous key only on a signature mismatch. Signing (`createJwt`) always uses `VARIAMOS_PRIVATE_KEY_PATH`. Every configured key file must be a readable RSA key; non-RSA keys (such as EC, Ed25519 or RSA-PSS) are rejected at startup.
+  ```sh
+  VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH=path/to/previous-public-key.pem
   ```
 
 ### Issuer, audience and algorithm of session tokens (0.0.17)
@@ -71,7 +76,7 @@ A session token carries `auth_time`, the time the user signed in, in seconds sin
 
 ### Reading the session token (0.2.0)
 
-`isAuthenticated`, `hasRoles` and `hasPermissions` read the same tokens as the Python package, in the same order (`contract/token-reading.json`, played by the tests of both):
+`isAuthenticated`, `isNamedAccount`, `hasRoles` and `hasPermissions` read the same tokens as the Python package, in the same order (`contract/token-reading.json`, played by the tests of both):
 
 - **Cookie, then header**: the `authToken` cookie is tried first. When it is refused as unauthenticated (expired, invalid), the `Authorization: Bearer` header is tried (`getTokens`, `firstValid`). A valid cookie without the permission answers 403: the header is not tried to gain rights. Before, a stale cookie hid a valid header. `getToken` still returns one token, the cookie first.
 - **Bearer scheme**: the header must start with `Bearer`, in any case, followed by the token (`bearerToken`). A header without it, such as the token alone, gives no token.
@@ -79,14 +84,14 @@ A session token carries `auth_time`, the time the user signed in, in seconds sin
 
 ### Shape of the session token and keys at startup (0.2.0)
 
-- **Shape**: a genuine token (signed by the platform key) is a session only with the claims of one, as in the Python package (`contract/token-shape.json`, played by the tests of both): `sub` a non-empty string; `name`, `userName` and `email` strings; `roles` and `permissions` lists of strings, which may be absent; `iss` a string and `aud` a string or a list of strings, which may be absent. Any other token answers 401 (`sessionInfoOf`). Before, a token without `sub` passed with `req.user.id` undefined. A session without roles or permissions answers 403 to `hasRoles` and `hasPermissions`.
+- **Shape**: a genuine token (signed by the platform key) is a session only with the claims of one, as in the Python package (`contract/token-shape.json`, played by the tests of both): `sub` a non-empty string; `name`, `userName` and `email` strings; `roles` and `permissions` lists of strings, which may be absent; `iss` a string and `aud` a string or a list of strings, which may be absent; `iat` and `exp` safe whole integers when present (decimals, numeric strings, booleans and `null` are refused). Any other token answers 401 (`sessionInfoOf`). Before, a token without `sub` passed with `req.user.id` undefined. A session without roles or permissions answers 403 to `hasRoles` and `hasPermissions`.
 - **Logs**: a refused token logs the error code of jose (`JWT refused: ERR_JWS_SIGNATURE_VERIFICATION_FAILED`) or the names of the claims that are not those of a session, never the token or the values of its claims.
-- **Keys**: `initKeyStore` rejects when a key variable is set but its file is missing, unreadable or not a key, and when neither variable is set. Await it before the service listens and stop on a rejection: a service without a key answers 401 to everyone.
+- **Keys**: `initKeyStore` rejects when any configured key variable (`VARIAMOS_PRIVATE_KEY_PATH`, `VARIAMOS_PUBLIC_KEY_PATH`, `VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH`) is set but its file is missing, unreadable or not an RSA key, and when neither `VARIAMOS_PUBLIC_KEY_PATH` nor `VARIAMOS_PRIVATE_KEY_PATH` is set. When `VARIAMOS_PUBLIC_KEY_PATH` is absent and a private key is loaded, its public half is derived once at startup and cached. Await `initKeyStore()` before the service listens and stop on a rejection: a service without a primary key answers 401 to everyone.
 - **Types**: `req.user` is optional, as other libraries (Passport) declare it.
 
 ### Error answers (0.2.0)
 
-Every error of `isAuthenticated`, `hasRoles` and `hasPermissions` has one body, the same as the Python package (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no other field.
+Every error of `isAuthenticated`, `isNamedAccount`, `hasRoles` and `hasPermissions` has one body, the same as the Python package (`contract/error-answers.json`, played by the tests of both): the `ResponseModel` at the root, whose `errorCode` is the HTTP status as a number, with its message and no other field.
 
 | Status | When | Body |
 | --- | --- | --- |
@@ -107,6 +112,8 @@ Create a `.env` file in the root of your project with the following content:
 ```env
 VARIAMOS_PRIVATE_KEY_PATH=path/to/private-key.pem
 VARIAMOS_PUBLIC_KEY_PATH=path/to/public-key.pem
+# Optional: previous RSA public key accepted during key rotation
+VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH=path/to/previous-public-key.pem
 # Optional (0.0.17): defaults shown
 VARIAMOS_JWT_ISSUER=variamos_ms_admin
 VARIAMOS_JWT_AUDIENCE=variamos-platform
@@ -168,10 +175,10 @@ export const initKeyStore: () => Promise<void>;
 **Description:**
 
 - Reads the private key from the path specified in the environment variable `VARIAMOS_PRIVATE_KEY_PATH`.
-- Reads the public key from the path specified in `VARIAMOS_PUBLIC_KEY_PATH`.
-- Keeps the private key under the ID `private-signing-key`, which signs the tokens, and the public key under `public-verification-key`, which verifies them. Without the public key, verification uses the public half of the private key.
+- Reads the current public key from the path specified in `VARIAMOS_PUBLIC_KEY_PATH`, and an optional previous public key from `VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH` for key rotation.
+- Keeps the private key under the ID `private-signing-key`, which signs the tokens, and verifies tokens with the current public key first (or the cached public half derived once from the private key when `VARIAMOS_PUBLIC_KEY_PATH` is absent), falling back to the previous public key only on a signature verification failure.
 - Loads each key on its own: an unreadable private key does not keep the public key out.
-- Rejects when a variable is set but its file is missing, unreadable or not a key, and when neither variable is set. The message names the variable, never the key. A service that only verifies sets the public key alone.
+- Rejects when any configured variable points to a missing, unreadable or non-RSA key, and when neither `VARIAMOS_PUBLIC_KEY_PATH` nor `VARIAMOS_PRIVATE_KEY_PATH` is set. The message names the variable, never the key or its path. A service that only verifies sets the public key alone.
 
 ```typescript
 await initKeyStore(); // before app.listen; stop the process on a rejection
@@ -179,7 +186,7 @@ await initKeyStore(); // before app.listen; stop the process on a rejection
 
 ## Middleware Functions
 
-The three guards read the session token as described in [Reading the session token](#reading-the-session-token-after-011), set `req.user` and call `next()` when they let the request through, and otherwise answer as described in [Error answers](#error-answers-after-011).
+The four guards read the session token as described in [Reading the session token](#reading-the-session-token-020), set `req.user` and call `next()` when they let the request through, and otherwise answer as described in [Error answers](#error-answers-020).
 
 ### `isAuthenticated`
 
@@ -194,6 +201,21 @@ export const isAuthenticated: (
 ```
 
 - 401 without a valid session; 500 to an error it did not expect.
+
+### `isNamedAccount`
+
+Lets through any valid session that does not hold only the `Guest` role (case-insensitive).
+
+```typescript
+export const isNamedAccount: (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => Promise<void>;
+```
+
+- 401 without a valid session; 403 when the session only holds the `Guest` role (case-insensitive); 500 to an error it did not expect.
+- A session holding another role alongside `Guest` is accepted as a named account.
 
 ### `hasRoles`
 
