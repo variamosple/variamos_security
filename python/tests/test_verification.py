@@ -4,10 +4,13 @@ VARIAMOS_JWT_CLAIMS_MODE says, a genuine token that is not a session, the key
 it verifies with, and the token it reads when a request carries two.
 """
 
+import json
 import logging
 import time
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 import jwt
@@ -19,7 +22,9 @@ from variamos_security import (
     get_private_key,
     has_permissions,
     is_authenticated,
+    load_keys,
     validate_session,
+    validate_token,
     variamos_security_exception_handler,
 )
 
@@ -134,10 +139,26 @@ def test_accepts_an_iat_ahead_of_the_clock(python_keys):
     assert validate_session(token).errorCode is None
 
 
-@pytest.mark.parametrize("iat", ["soon", 1.5])
+@pytest.mark.parametrize("iat", ["soon", "1767225600", 1.5, True, False, None, 90071992547409920])
 def test_answers_401_to_an_iat_that_is_not_a_whole_number(python_keys, iat):
-    token = _signed({**SESSION, "iat": iat, "exp": 9999999999})
+    token = jwt.PyJWS().encode(
+        json.dumps({**SESSION, "iat": iat, "exp": 9999999999}).encode(),
+        get_private_key(),
+        algorithm="RS256",
+    )
 
+    assert validate_session(token).errorCode == 401
+
+
+@pytest.mark.parametrize("exp", ["soon", "9999999999", 9999999999.5, True, False, None, 90071992547409920])
+def test_answers_401_to_an_exp_that_is_not_a_whole_number(python_keys, exp):
+    token = jwt.PyJWS().encode(
+        json.dumps({**SESSION, "exp": exp}).encode(),
+        get_private_key(),
+        algorithm="RS256",
+    )
+
+    assert validate_token(token).errorCode == 401
     assert validate_session(token).errorCode == 401
 
 
@@ -151,14 +172,64 @@ def test_answers_401_to_a_token_not_valid_yet(python_keys):
 # --- key ---------------------------------------------------------------------
 
 
-def test_verifies_with_the_public_half_of_a_private_key_alone(python_private_key_only, caplog):
-    token = create_jwt(PERMITTED)
+def test_verifies_with_the_public_half_of_a_private_key_alone(monkeypatch, python_key_pair, caplog):
+    monkeypatch.setenv("VARIAMOS_PRIVATE_KEY_PATH", str(python_key_pair / "private.pem"))
+    monkeypatch.delenv("VARIAMOS_PUBLIC_KEY_PATH", raising=False)
+    monkeypatch.delenv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", raising=False)
 
     with caplog.at_level(logging.WARNING):
-        response = validate_session(token)
+        load_keys()
 
-    assert response.errorCode is None
-    assert "the public half of the private key verifies the session" in caplog.text
+    assert caplog.text.count("the public half of the private key verifies the session") == 1
+    caplog.clear()
+
+    token = create_jwt(PERMITTED)
+    with caplog.at_level(logging.WARNING):
+        assert validate_session(token).errorCode is None
+        assert validate_session(token).errorCode is None
+
+    assert "the public half of the private key verifies the session" not in caplog.text
+
+
+def test_rotation_accepts_current_and_previous_keys_and_refuses_third_key(monkeypatch, tmp_path):
+    current_private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    previous_private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    third_private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    current_pub = tmp_path / "current.pub"
+    previous_pub = tmp_path / "previous.pub"
+    current_pub.write_bytes(
+        current_private.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    previous_pub.write_bytes(
+        previous_private.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+
+    monkeypatch.delenv("VARIAMOS_PRIVATE_KEY_PATH", raising=False)
+    monkeypatch.setenv("VARIAMOS_PUBLIC_KEY_PATH", str(current_pub))
+    monkeypatch.setenv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", str(previous_pub))
+    load_keys()
+
+    now = int(time.time())
+    valid_claims = {**SESSION, "iat": now, "exp": now + 900}
+    expired_claims = {**SESSION, "iat": now - 7200, "exp": now - 3600}
+
+    current_token = jwt.encode(valid_claims, current_private, algorithm="RS256")
+    previous_token = jwt.encode(valid_claims, previous_private, algorithm="RS256")
+    expired_previous = jwt.encode(expired_claims, previous_private, algorithm="RS256")
+    wrong_alg_previous = jwt.encode(valid_claims, previous_private, algorithm="RS384")
+    third_token = jwt.encode(valid_claims, third_private, algorithm="RS256")
+
+    assert validate_session(current_token).errorCode is None
+    assert validate_session(previous_token).errorCode is None
+    assert validate_token(expired_previous).errorCode is None
+    assert validate_session(expired_previous).errorCode == 401
+    assert validate_token(wrong_alg_previous).errorCode == 401
+    assert validate_session(third_token).errorCode == 401
 
 
 # --- two tokens in one request -----------------------------------------------

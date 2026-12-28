@@ -18,7 +18,7 @@ from .conftest import GUARD_PATHS, REPOSITORY, guard_client, session_claims
 CONTRACT = json.loads((REPOSITORY / "contract" / "error-answers.json").read_text())
 
 # The modules whose guard reads the tokens of the request
-GUARD_MODULES = ("is_authenticated", "has_permissions", "has_roles")
+GUARD_MODULES = ("is_authenticated", "is_named_account", "has_permissions", "has_roles")
 
 # Kept for one version beside the fields of the contract (0.0.5 sent it)
 LEGACY_FIELDS = ("error",)

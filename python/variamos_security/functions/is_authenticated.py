@@ -3,10 +3,9 @@ import re
 from typing import List, Optional
 from datetime import datetime, timezone
 import jwt
-from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from pydantic import ValidationError
 from fastapi import Request
-from variamos_security.config.security_config import get_private_key, get_public_key
+from variamos_security.config.security_config import get_verification_keys
 from variamos_security.config.token_claims import (
     JWT_ALGORITHMS,
     JWT_CLOCK_TOLERANCE_SECONDS,
@@ -89,29 +88,36 @@ def is_session_expired(expiration_date_in_seconds: Optional[int], tolerance_seco
     JWT_CLOCK_TOLERANCE_SECONDS.
     """
     return (
-        not expiration_date_in_seconds
+        isinstance(expiration_date_in_seconds, bool)
+        or not expiration_date_in_seconds
         or datetime.now(timezone.utc).timestamp() > expiration_date_in_seconds + tolerance_seconds
     )
 
 
 
-def _verification_key():
+def _decode_with_keys(token: str, keys):
     """
-    The public key, or the public half of the private key when only that one
-    is configured (as the Node library does). A service that only verifies
-    needs the public key alone.
+    Verifies a token against the configured verification keys in order
+    (current public key first, optional previous public key only on a
+    signature verification failure).
     """
-    public_key = get_public_key()
-    if public_key:
-        return public_key
-
-    private_key = get_private_key()
-    if private_key:
-        logger.warning("No public key (VARIAMOS_PUBLIC_KEY_PATH): the public half of the private key verifies the session")
-        # A public key given as the private key verifies as it is
-        return private_key.public_key() if isinstance(private_key, RSAPrivateKey) else private_key
-
-    return None
+    last_error = None
+    for key in keys:
+        try:
+            return jwt.decode(
+                token,
+                key,
+                algorithms=JWT_ALGORITHMS,
+                # The expiry is validate_session's, the issuer and audience
+                # claims_mode's. iat is not checked against the clock, as the
+                # Node library without maxTokenAge and python-jose before 0.2.0:
+                # SessionInfo still refuses an iat that is not a whole number.
+                options={"verify_exp": False, "verify_aud": False, "verify_iss": False, "verify_iat": False},
+                leeway=JWT_CLOCK_TOLERANCE_SECONDS,
+            )
+        except jwt.InvalidSignatureError as err:
+            last_error = err
+    raise last_error
 
 
 
@@ -127,24 +133,14 @@ def validate_token(token: Optional[str]) -> ResponseModel[SessionInfo]:
     if not token:
         return response.with_error(401, "Please log in.")
 
-    key = _verification_key()
+    keys = get_verification_keys()
 
-    if not key:
+    if not keys:
         logger.error("Public and/or private key not found")
         return response.with_error(401, _SESSION_ERROR)
 
     try:
-        payload = jwt.decode(
-            token,
-            key,
-            algorithms=JWT_ALGORITHMS,
-            # The expiry is validate_session's, the issuer and audience
-            # claims_mode's. iat is not checked against the clock, as the
-            # Node library without maxTokenAge and python-jose before 0.2.0:
-            # SessionInfo still refuses an iat that is not a number.
-            options={"verify_exp": False, "verify_aud": False, "verify_iss": False, "verify_iat": False},
-            leeway=JWT_CLOCK_TOLERANCE_SECONDS,
-        )
+        payload = _decode_with_keys(token, keys)
     except jwt.PyJWTError as err:
         logger.error("Error verifying JWT: %s", err)
         return response.with_error(401, _SESSION_ERROR)
@@ -202,5 +198,4 @@ def is_authenticated(request: Request) -> SessionUser:
         # has_permissions, so that the user is not signed out
         logger.error("Error verifying session: %s", err)
         raise VariamosSecurityException(status_code=500, detail=ResponseModel(errorCode=500, message="Internal server error"))
-
 

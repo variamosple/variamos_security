@@ -1,7 +1,7 @@
-import { createPublicKey } from "node:crypto";
+import type { KeyObject } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { decodeJwt, errors, type JWTPayload, jwtVerify } from "jose";
-import { getPrivateKey, getPublicKey } from "../config/SecurityConfig";
+import { getVerificationKeys } from "../config/SecurityConfig";
 import {
   claimsMode,
   claimsProblem,
@@ -116,6 +116,38 @@ export const isSessionExpired = (
  *   console.log(response.data);
  * }
  */
+/**
+ * Verifies a token against the configured verification keys in order
+ * (current public key first, optional previous public key only on a signature
+ * verification failure).
+ */
+const verifyWithKeys = async (
+  token: string,
+  keys: KeyObject[],
+): Promise<JWTPayload> => {
+  let lastError: unknown;
+  for (const key of keys) {
+    try {
+      const { payload } = await jwtVerify(token, key, {
+        algorithms: JWT_ALGORITHMS,
+        clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,
+      });
+      return payload;
+    } catch (err) {
+      if (err instanceof errors.JWTExpired) {
+        // jose checks the signature before the claims: an expired token is
+        // genuine. Its expiry is checked by validateSession.
+        return decodeJwt(token);
+      }
+      lastError = err;
+      if (!(err instanceof errors.JWSSignatureVerificationFailed)) {
+        throw err;
+      }
+    }
+  }
+  throw lastError;
+};
+
 export const validateToken = async (
   token?: string,
 ): Promise<ResponseModel<SessionInfo>> => {
@@ -125,15 +157,9 @@ export const validateToken = async (
     return response.withError(401, "Please log in.");
   }
 
-  let key = getPublicKey();
+  const keys = getVerificationKeys();
 
-  if (!key) {
-    // Verification needs the public half: derive it from the private key.
-    const privateKey = getPrivateKey();
-    key = privateKey && createPublicKey(privateKey);
-  }
-
-  if (!key) {
+  if (keys.length === 0) {
     console.error("Public and/or private key not found in keystore");
     return response.withError(
       401,
@@ -143,22 +169,14 @@ export const validateToken = async (
 
   let verified: JWTPayload;
   try {
-    ({ payload: verified } = await jwtVerify(token, key, {
-      algorithms: JWT_ALGORITHMS,
-      clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,
-    }));
+    verified = await verifyWithKeys(token, keys);
   } catch (err) {
-    if (!(err instanceof errors.JWTExpired)) {
-      // The code alone: a jose error holds the claims of the token
-      console.error(`JWT refused: ${errorCode(err)}`);
-      return response.withError(
-        401,
-        "Error on session validation, please try again.",
-      );
-    }
-    // jose checks the signature before the claims: an expired token is
-    // genuine. Its expiry is checked by validateSession.
-    verified = decodeJwt(token);
+    // The code alone: a jose error holds the claims of the token
+    console.error(`JWT refused: ${errorCode(err)}`);
+    return response.withError(
+      401,
+      "Error on session validation, please try again.",
+    );
   }
 
   const payload = sessionInfoOf(verified);

@@ -3,16 +3,20 @@ load_keys refuses to let a service start without a key it can read, as
 initKeyStore does in the Node library (src/config/SecurityConfig.test.ts).
 """
 
+import logging
+
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
 from variamos_security import (
     SecurityKeysError,
+    get_previous_public_key,
     get_private_key,
     get_public_key,
+    get_verification_keys,
     load_keys,
     validate_session,
 )
@@ -36,11 +40,13 @@ def key_files(tmp_path, python_key_pair):
 
 def _other_formats(directory):
     """
-    The keys of openssl (PKCS#8 and SPKI, as the services have them) and a
-    key that is not RSA.
+    The keys of openssl (PKCS#8 and SPKI, as the services have them), a
+    second RSA pair for rotation, and keys that are not RSA.
     """
     rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    previous_rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     ec_key = ec.generate_private_key(ec.SECP256R1())
+    ed_key = ed25519.Ed25519PrivateKey.generate()
     files = {
         "pkcs8": rsa_key.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
@@ -48,8 +54,20 @@ def _other_formats(directory):
         "spki": rsa_key.public_key().public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
         ),
+        "previousPrivate": previous_rsa_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ),
+        "previousPublic": previous_rsa_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+        ),
         "ec": ec_key.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ),
+        "ecPublic": ec_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+        ),
+        "ed25519": ed_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
         ),
     }
     for name, content in files.items():
@@ -59,9 +77,10 @@ def _other_formats(directory):
 
 @pytest.fixture
 def key_paths(monkeypatch, key_files):
-    def use(private, public):
+    def use(private, public, previous="none"):
         monkeypatch.setenv("VARIAMOS_PRIVATE_KEY_PATH", key_files[private])
         monkeypatch.setenv("VARIAMOS_PUBLIC_KEY_PATH", key_files[public])
+        monkeypatch.setenv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", key_files[previous])
 
     return use
 
@@ -167,3 +186,78 @@ def test_verifies_with_a_public_key_given_as_the_private_key_alone(key_paths, ke
     load_keys()
 
     assert validate_session(token).errorCode is None
+
+
+def test_loads_optional_previous_public_key_for_rotation(key_paths):
+    key_paths("none", "spki", "previousPublic")
+
+    load_keys()
+
+    assert isinstance(get_public_key(), RSAPublicKey)
+    assert isinstance(get_previous_public_key(), RSAPublicKey)
+    assert len(get_verification_keys()) == 2
+
+
+def test_keeps_the_public_half_of_a_private_key_given_as_previous_public_key(key_paths):
+    key_paths("none", "spki", "previousPrivate")
+
+    load_keys()
+
+    assert isinstance(get_previous_public_key(), RSAPublicKey)
+
+
+def test_refuses_to_start_with_only_a_previous_public_key(key_paths):
+    key_paths("none", "none", "previousPublic")
+
+    with pytest.raises(SecurityKeysError, match="neither VARIAMOS_PUBLIC_KEY_PATH nor VARIAMOS_PRIVATE_KEY_PATH is set"):
+        load_keys()
+
+
+def test_refuses_unreadable_previous_public_key_and_names_only_the_variable(key_paths, key_files):
+    key_paths("none", "spki", "missing")
+
+    with pytest.raises(
+        SecurityKeysError,
+        match=r"VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH does not lead to a readable key \(FileNotFoundError\)",
+    ) as failure:
+        load_keys()
+
+    assert key_files["missing"] not in str(failure.value)
+    assert get_public_key() is not None
+
+
+@pytest.mark.parametrize(
+    ("variable", "args"),
+    [
+        ("VARIAMOS_PRIVATE_KEY_PATH", ("ec", "none", "none")),
+        ("VARIAMOS_PUBLIC_KEY_PATH", ("none", "ecPublic", "none")),
+        ("VARIAMOS_PUBLIC_KEY_PATH", ("none", "ed25519", "none")),
+        ("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", ("none", "spki", "ecPublic")),
+        ("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", ("none", "spki", "ed25519")),
+    ],
+)
+def test_refuses_non_rsa_key_on_every_variable(key_paths, key_files, variable, args):
+    key_paths(*args)
+
+    with pytest.raises(
+        SecurityKeysError,
+        match=rf"{variable} does not lead to a readable key \(ValueError\)",
+    ) as failure:
+        load_keys()
+
+    assert ".pem" not in str(failure.value)
+
+
+def test_caches_derived_public_key_and_warns_once_during_load_keys(key_paths, caplog):
+    key_paths("pkcs8", "none")
+
+    with caplog.at_level(logging.WARNING):
+        load_keys()
+
+    warnings = [r for r in caplog.records if "the public half of the private key verifies the session" in r.message]
+    assert len(warnings) == 1
+    first = get_verification_keys()
+    second = get_verification_keys()
+    assert len(first) == 1
+    assert isinstance(first[0], RSAPublicKey)
+    assert second[0] is first[0]

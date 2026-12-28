@@ -33,6 +33,7 @@ const pair = () =>
     publicKey: KeyObject;
   };
 const platformKeys = pair();
+const previousKeys = pair();
 const otherKeys = pair();
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -61,11 +62,15 @@ const claims = (extra: Record<string, unknown> = {}) => ({
 });
 
 let dir: string;
+let privatePath: string;
+let publicPath: string;
+let previousPublicPath: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "variamos-security-"));
-  const privatePath = join(dir, "private.pem");
-  const publicPath = join(dir, "public.pem");
+  privatePath = join(dir, "private.pem");
+  publicPath = join(dir, "public.pem");
+  previousPublicPath = join(dir, "previous-public.pem");
   writeFileSync(
     privatePath,
     platformKeys.privateKey.export({ type: "pkcs8", format: "pem" }),
@@ -74,8 +79,13 @@ beforeAll(async () => {
     publicPath,
     platformKeys.publicKey.export({ type: "spki", format: "pem" }),
   );
+  writeFileSync(
+    previousPublicPath,
+    previousKeys.publicKey.export({ type: "spki", format: "pem" }),
+  );
   vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", privatePath);
   vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", publicPath);
+  vi.stubEnv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", "");
   vi.spyOn(console, "info").mockImplementation(() => {});
   await initKeyStore();
 });
@@ -416,6 +426,100 @@ describe("validateToken", () => {
 
     expect((await validateToken(soon)).errorCode).toBeUndefined();
     expect((await validateToken(later)).errorCode).toBe(401);
+  });
+
+  describe("key rotation with VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", () => {
+    const loadWithPrevious = async () => {
+      vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", privatePath);
+      vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", publicPath);
+      vi.stubEnv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", previousPublicPath);
+      await initKeyStore();
+    };
+
+    const restoreDefaultKeys = async () => {
+      vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", privatePath);
+      vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", publicPath);
+      vi.stubEnv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", "");
+      await initKeyStore();
+    };
+
+    it("accepts tokens signed by either the current key or the previous key, and refuses a third key", async () => {
+      quietly();
+      await loadWithPrevious();
+      try {
+        const currentToken = await createJwt(user, "app.variamos.com");
+        const previousToken = await signed(claims(), {
+          key: previousKeys.privateKey,
+        });
+        const foreignToken = await signed(claims(), {
+          key: otherKeys.privateKey,
+        });
+
+        expect((await validateSession(currentToken)).errorCode).toBeUndefined();
+        expect(
+          (await validateSession(previousToken)).errorCode,
+        ).toBeUndefined();
+        expect((await validateSession(foreignToken)).errorCode).toBe(401);
+      } finally {
+        await restoreDefaultKeys();
+      }
+    });
+
+    it("returns an expired token signed by the previous key in validateToken and refuses it in validateSession", async () => {
+      quietly();
+      await loadWithPrevious();
+      try {
+        const expiredPrevious = await signed(
+          claims({ iat: now() - 7200, exp: now() - 3600 }),
+          { key: previousKeys.privateKey },
+        );
+
+        expect(
+          (await validateToken(expiredPrevious)).errorCode,
+        ).toBeUndefined();
+        expect((await validateSession(expiredPrevious)).errorCode).toBe(401);
+      } finally {
+        await restoreDefaultKeys();
+      }
+    });
+
+    it("still enforces RS256 and nbf on tokens signed by the previous key", async () => {
+      quietly();
+      await loadWithPrevious();
+      try {
+        const wrongAlg = await signed(claims(), {
+          key: previousKeys.privateKey,
+          alg: "RS384",
+        });
+        const notBefore = await signed(claims({ nbf: now() + 120 }), {
+          key: previousKeys.privateKey,
+        });
+
+        expect((await validateToken(wrongAlg)).errorCode).toBe(401);
+        expect((await validateToken(notBefore)).errorCode).toBe(401);
+      } finally {
+        await restoreDefaultKeys();
+      }
+    });
+  });
+
+  describe("private key only (cached derived public key)", () => {
+    it("verifies tokens without VARIAMOS_PUBLIC_KEY_PATH", async () => {
+      vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", privatePath);
+      vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", "");
+      vi.stubEnv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", "");
+      await initKeyStore();
+      try {
+        const token = await createJwt(user, "app.variamos.com");
+
+        expect((await validateSession(token)).errorCode).toBeUndefined();
+        expect((await validateSession(token)).errorCode).toBeUndefined();
+      } finally {
+        vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", privatePath);
+        vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", publicPath);
+        await initKeyStore();
+      }
+    });
   });
 });
 

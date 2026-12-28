@@ -9,6 +9,8 @@ logger = logging.getLogger(__name__)
 # Define private variables
 _private_key = None
 _public_key = None
+_previous_public_key = None
+_verification_keys = []
 
 class SecurityKeysError(RuntimeError):
     """A key cannot be loaded: the service should not start."""
@@ -50,26 +52,46 @@ def _load_key(variable, public=False):
 
 def load_keys():
     """
-    Loads the private key (VARIAMOS_PRIVATE_KEY_PATH) and the public key
-    (VARIAMOS_PUBLIC_KEY_PATH), each on its own: an unreadable private key
-    does not keep the public key out. A service without a key answers 401 to
-    every request, so SecurityKeysError is raised when a variable is set but
-    its file is missing, unreadable or not a key, and when neither variable
-    is set: the service should not start. As initKeyStore in the Node
-    library. The message names the variable, never the key.
+    Loads the private key (VARIAMOS_PRIVATE_KEY_PATH), the current public key
+    (VARIAMOS_PUBLIC_KEY_PATH), and the optional previous public key
+    (VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH) for zero-downtime key rotation, each
+    on its own: an unreadable private key does not keep the public key out.
+    When VARIAMOS_PUBLIC_KEY_PATH is absent and a private key is loaded, its
+    public half is derived once here and cached for token verification. A
+    service without a primary key answers 401 to every request, so
+    SecurityKeysError is raised when a variable is set but its file is
+    missing, unreadable or not an RSA key, and when neither
+    VARIAMOS_PUBLIC_KEY_PATH nor VARIAMOS_PRIVATE_KEY_PATH is set: the service
+    should not start. As initKeyStore in the Node library. The message names
+    the variable, never the key or its path.
     """
     logger.info("Loading security keys")
-    global _private_key, _public_key
+    global _private_key, _public_key, _previous_public_key, _verification_keys
 
     _private_key, private_problem = _load_key('VARIAMOS_PRIVATE_KEY_PATH')
     _public_key, public_problem = _load_key('VARIAMOS_PUBLIC_KEY_PATH', public=True)
+    _previous_public_key, previous_problem = _load_key('VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH', public=True)
+
+    primary_verification_key = _public_key
+    if primary_verification_key is None and _private_key is not None:
+        logger.warning("No public key (VARIAMOS_PUBLIC_KEY_PATH): the public half of the private key verifies the session")
+        # A public key given as the private key verifies as it is
+        primary_verification_key = (
+            _private_key.public_key() if isinstance(_private_key, RSAPrivateKey) else _private_key
+        )
+
+    _verification_keys = [
+        key for key in (primary_verification_key, _previous_public_key) if key is not None
+    ]
 
     if _private_key:
         logger.info("Private key loaded successfully")
     if _public_key:
         logger.info("Public key loaded successfully")
+    if _previous_public_key:
+        logger.info("Previous public key loaded successfully")
 
-    problems = [problem for problem in (private_problem, public_problem) if problem]
+    problems = [problem for problem in (private_problem, public_problem, previous_problem) if problem]
     if not problems and not _private_key and not _public_key:
         problems.append("neither VARIAMOS_PUBLIC_KEY_PATH nor VARIAMOS_PRIVATE_KEY_PATH is set")
     if problems:
@@ -80,3 +102,9 @@ def get_private_key():
 
 def get_public_key():
     return _public_key
+
+def get_previous_public_key():
+    return _previous_public_key
+
+def get_verification_keys():
+    return list(_verification_keys)

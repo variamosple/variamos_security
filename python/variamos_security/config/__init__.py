@@ -1,1 +1,1 @@
-from .security_config import load_keys, get_private_key, get_public_key
+from .security_config import load_keys, get_private_key, get_public_key, get_previous_public_key, get_verification_keys
