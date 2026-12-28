@@ -4,7 +4,7 @@ from setuptools import setup, find_packages
 
 setup(
     name='variamos_security', 
-    version='0.2.1',
+    version='0.3.0',
     packages=find_packages(include=["variamos_security", "variamos_security.*"]),
     install_requires=[
         # PyJWT since 0.2.0, in place of python-jose, which no version fixes
