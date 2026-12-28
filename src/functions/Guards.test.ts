@@ -9,6 +9,7 @@ import {
 import { hasPermissions } from "./HasPermissions";
 import { hasRoles } from "./HasRole";
 import { getToken, isAuthenticated } from "./IsAuthenticated";
+import { isNamedAccount, validateNamedAccount } from "./IsNamedAccount";
 
 // The decisions of the three guards, one by one (SEC-05): the contracts
 // (contract/*.json) check how they read a token and how they answer
@@ -84,6 +85,81 @@ describe("isAuthenticated", () => {
       passed: false,
     });
     expect(request.user).toBeUndefined();
+  });
+});
+
+describe("isNamedAccount", () => {
+  it("lets a named account session through and sets request.user", async () => {
+    const request = await requestWith(["Developer"], ["projects::query"]);
+
+    const answer = await answerOf(isNamedAccount, request);
+
+    expect(answer.passed).toBe(true);
+    expect(request.user?.id).toBe("user-1");
+  });
+
+  it("lets through a session that holds another role alongside Guest", async () => {
+    const request = await requestWith(
+      ["Guest", "Developer"],
+      ["projects::query"],
+    );
+
+    const answer = await answerOf(isNamedAccount, request);
+
+    expect(answer.passed).toBe(true);
+  });
+
+  it("lets through a valid session with no roles", async () => {
+    expect(
+      (await answerOf(isNamedAccount, await requestWith(undefined, undefined)))
+        .passed,
+    ).toBe(true);
+    expect(
+      (await answerOf(isNamedAccount, await requestWith([], []))).passed,
+    ).toBe(true);
+  });
+
+  it.each([
+    [["Guest"]],
+    [["guest"]],
+    [["GUEST"]],
+    [["Guest", "guest"]],
+    [[" Guest "]],
+  ])(
+    "refuses a guest-only session (%j) with 403 and leaves request.user unset",
+    async (roles) => {
+      const request = await requestWith(roles, ["projects::query"]);
+
+      const answer = await answerOf(isNamedAccount, request);
+
+      expect(answer).toEqual({ status: 403, body: DENIED, passed: false });
+      expect(request.user).toBeUndefined();
+    },
+  );
+
+  it("refuses a request without session with 401", async () => {
+    const request = { cookies: {}, headers: {} } as Request;
+
+    const answer = await answerOf(isNamedAccount, request);
+
+    expect(answer).toEqual({
+      status: 401,
+      body: { errorCode: 401, message: "Please log in." },
+      passed: false,
+    });
+    expect(request.user).toBeUndefined();
+  });
+
+  it("validateNamedAccount returns 403 for a guest-only token and the session for a named one", async () => {
+    const guestToken = await signed(
+      session(["guest"], ["projects::query"], 900),
+    );
+    const namedToken = await signed(
+      session(["Developer"], ["projects::query"], 900),
+    );
+
+    expect((await validateNamedAccount(guestToken)).errorCode).toBe(403);
+    expect((await validateNamedAccount(namedToken)).errorCode).toBeUndefined();
   });
 });
 
@@ -250,6 +326,7 @@ describe("an unexpected error", () => {
 
   it.each([
     ["isAuthenticated", isAuthenticated],
+    ["isNamedAccount", isNamedAccount],
     ["hasPermissions", hasPermissions(["projects::query"])],
     ["hasRoles", hasRoles(["Developer"])],
   ])("%s answers 500 and logs it, never lets through", async (_, guard) => {

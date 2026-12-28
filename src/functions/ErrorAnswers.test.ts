@@ -70,7 +70,7 @@ const requestOf = ({ cookie, failure }: ErrorCase): Request => {
   return request;
 };
 
-const GUARDS: Guard[] = ["authenticated", "permission", "role"];
+const GUARDS: Guard[] = ["authenticated", "namedAccount", "permission", "role"];
 
 // Kept for one version beside the fields of the contract (0.1.1 sent it)
 const LEGACY_FIELDS = ["errorMessage"];
@@ -115,7 +115,12 @@ describe("the fields kept until a breaking release", () => {
         name: "failure",
         cookie: "valid",
         failure: true,
-        expect: { authenticated: 500, permission: 500, role: 500 },
+        expect: {
+          authenticated: 500,
+          namedAccount: 500,
+          permission: 500,
+          role: 500,
+        },
       }),
     );
 
@@ -132,10 +137,16 @@ describe("the fields kept until a breaking release", () => {
         name: "not permitted",
         cookie: "notPermitted",
         failure: false,
-        expect: { authenticated: 200, permission: 403, role: 403 },
+        expect: {
+          authenticated: 200,
+          namedAccount: 403,
+          permission: 403,
+          role: 403,
+        },
       }),
     );
 
+    expect(answers.namedAccount.body).not.toHaveProperty("errorMessage");
     expect(answers.permission.body).not.toHaveProperty("errorMessage");
     expect(answers.role.body).not.toHaveProperty("errorMessage");
   });

@@ -1,5 +1,8 @@
 from typing import List, Optional, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
+
+_MAX_SAFE_INTEGER = 9007199254740991
+
 
 class SessionInfo(BaseModel):
     # The account: a token without one is no session (as in the Node library)
@@ -14,5 +17,12 @@ class SessionInfo(BaseModel):
     iss: Optional[str] = None
     # The host alone in older tokens, [platform, host] since 0.0.17 (Node)
     aud: Optional[Union[str, List[str]]] = None
-    iat: Optional[int] = None
-    exp: Optional[int] = None
+    iat: Optional[StrictInt] = Field(default=None, ge=-_MAX_SAFE_INTEGER, le=_MAX_SAFE_INTEGER)
+    exp: Optional[StrictInt] = Field(default=None, ge=-_MAX_SAFE_INTEGER, le=_MAX_SAFE_INTEGER)
+
+    @field_validator("iat", "exp", mode="before")
+    @classmethod
+    def _reject_null_timestamp(cls, value):
+        if value is None:
+            raise ValueError("must be an integer")
+        return value

@@ -21,6 +21,10 @@ const isOptionalList = (value: unknown): value is string[] | null | undefined =>
 const isTime = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
+const isOptionalSafeInteger = (value: unknown): value is number | undefined =>
+  value === undefined ||
+  (typeof value === "number" && Number.isSafeInteger(value));
+
 const isOptionalAudience = (
   value: unknown,
 ): value is string | string[] | null | undefined =>
@@ -60,6 +64,8 @@ export const sessionInfoOf = (payload: JWTPayload): SessionInfo | string[] => {
   const permissions = read("permissions", isOptionalList);
   const iss = read("iss", isOptionalString);
   const aud = read("aud", isOptionalAudience);
+  const iat = read("iat", isOptionalSafeInteger);
+  const exp = read("exp", isOptionalSafeInteger);
 
   if (
     invalid.length > 0 ||
@@ -80,8 +86,8 @@ export const sessionInfoOf = (payload: JWTPayload): SessionInfo | string[] => {
     permissions: permissions ?? undefined,
     iss: iss ?? undefined,
     aud: aud ?? undefined,
-    iat: payload.iat,
-    exp: payload.exp,
+    iat,
+    exp,
     auth_time: isTime(payload.auth_time) ? payload.auth_time : undefined,
   };
 };

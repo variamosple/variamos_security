@@ -20,6 +20,7 @@ from variamos_security import (
     has_permissions,
     has_roles,
     is_authenticated,
+    is_named_account,
     load_keys,
     variamos_security_exception_handler,
 )
@@ -32,7 +33,12 @@ NODE_LIBRARY = REPOSITORY / "dist" / "index.js"
 
 
 # The guards the contracts (contract/*.json) play, with the rights they ask for
-GUARD_PATHS = {"authenticated": "/me", "permission": "/projects", "role": "/developers"}
+GUARD_PATHS = {
+    "authenticated": "/me",
+    "namedAccount": "/named",
+    "permission": "/projects",
+    "role": "/developers",
+}
 
 
 def session_claims(roles, permissions, expires_in):
@@ -55,6 +61,10 @@ def guard_client():
     def me(user: SessionUser = Depends(is_authenticated)):
         return {"user": user.user}
 
+    @app.get("/named")
+    def named(user: SessionUser = Depends(is_named_account)):
+        return {"user": user.user}
+
     @app.get("/projects")
     def projects(user: SessionUser = Depends(has_permissions(["projects::query"]))):
         return {"user": user.user}
@@ -66,7 +76,7 @@ def guard_client():
     return TestClient(app)
 
 
-def _use_keys(monkeypatch, private_path, public_path):
+def _use_keys(monkeypatch, private_path, public_path, previous_public_path=None):
     if private_path:
         monkeypatch.setenv("VARIAMOS_PRIVATE_KEY_PATH", str(private_path))
     else:
@@ -75,6 +85,10 @@ def _use_keys(monkeypatch, private_path, public_path):
         monkeypatch.setenv("VARIAMOS_PUBLIC_KEY_PATH", str(public_path))
     else:
         monkeypatch.delenv("VARIAMOS_PUBLIC_KEY_PATH", raising=False)
+    if previous_public_path:
+        monkeypatch.setenv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", str(previous_public_path))
+    else:
+        monkeypatch.delenv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", raising=False)
     load_keys()
 
 
@@ -160,16 +174,27 @@ def node_signed(tmp_path_factory):
             cwd=REPOSITORY,
         ).stdout
     )
-    public_path = tmp_path_factory.mktemp("node-keys") / "public.pem"
+    keys_dir = tmp_path_factory.mktemp("node-keys")
+    public_path = keys_dir / "public.pem"
     public_path.write_text(signed["publicKey"])
-    return signed["tokens"], public_path
+    previous_public_path = keys_dir / "previous-public.pem"
+    previous_public_path.write_text(signed["previousPublicKey"])
+    return signed["tokens"], public_path, previous_public_path
 
 
 @pytest.fixture
 def node_tokens(monkeypatch, node_signed):
     """Verifies with the public key of the Node issuer only, as a service does."""
-    tokens, public_path = node_signed
+    tokens, public_path, _ = node_signed
     _use_keys(monkeypatch, None, public_path)
+    return tokens
+
+
+@pytest.fixture
+def node_tokens_with_previous(monkeypatch, node_signed):
+    """Verifies with both the current and previous public keys of the Node issuer."""
+    tokens, public_path, previous_public_path = node_signed
+    _use_keys(monkeypatch, None, public_path, previous_public_path)
     return tokens
 
 

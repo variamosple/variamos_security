@@ -1,104 +1,314 @@
 {
-  "description": "Which genuine tokens (signed by the platform key, not expired, with the platform issuer and audience) are sessions, and with which status each guard answers them. The Node tests (src/functions/TokenContract.test.ts) and the Python tests (python/tests/test_token_shape.py) sign every case with their own library and play it on their own guards. A case starts from the session sub user-1, name Ada, userName ada, email ada@example.com, roles [Developer], permissions [projects::query]; set replaces or adds claims, remove deletes them. auth_time, the time of the original sign-in that createJwt writes since 0.3.0, is not part of the shape: a session is the same with or without it, whatever its value (the Node library returns it when it is a whole number of seconds, the Python package does not read it). Guards: authenticated (isAuthenticated), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
+  "description": "Which genuine tokens (signed by the platform key, not expired, with the platform issuer and audience) are sessions, and with which status each guard answers them. The Node tests (src/functions/TokenShape.test.ts) and the Python tests (python/tests/test_token_shape.py) sign every case with their own library and play it on their own guards. A case starts from the session sub user-1, name Ada, userName ada, email ada@example.com, roles [Developer], permissions [projects::query]; set replaces or adds claims, remove deletes them. auth_time, the time of the original sign-in that createJwt writes since 0.3.0, is not part of the shape: a session is the same with or without it, whatever its value (the Node library returns it when it is a whole number of seconds, the Python package does not read it). Guards: authenticated (isAuthenticated), namedAccount (isNamedAccount), permission (hasPermissions with projects::query), role (hasRoles with Developer).",
   "cases": [
     {
       "name": "a complete session",
-      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 200,
+        "role": 200
+      }
+    },
+    {
+      "name": "a guest-only session",
+      "set": { "roles": ["Guest"] },
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 403,
+        "permission": 200,
+        "role": 403
+      }
     },
     {
       "name": "without sub",
       "remove": ["sub"],
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "an empty sub",
       "set": { "sub": "" },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "a sub that is a number",
       "set": { "sub": 42 },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "without name",
       "remove": ["name"],
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "without userName",
       "remove": ["userName"],
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "without email",
       "remove": ["email"],
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "an email that is null",
       "set": { "email": null },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "a name that is a number",
       "set": { "name": 7 },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "roles given as a string",
       "set": { "roles": "Developer" },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "roles holding a number",
       "set": { "roles": ["Developer", 1] },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "permissions given as a string",
       "set": { "permissions": "projects::query" },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "without roles",
       "remove": ["roles"],
-      "expect": { "authenticated": 200, "permission": 200, "role": 403 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 200,
+        "role": 403
+      }
     },
     {
       "name": "without permissions",
       "remove": ["permissions"],
-      "expect": { "authenticated": 200, "permission": 403, "role": 200 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 403,
+        "role": 200
+      }
     },
     {
       "name": "roles and permissions that are null",
       "set": { "roles": null, "permissions": null },
-      "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 403,
+        "role": 403
+      }
     },
     {
       "name": "empty roles and permissions",
       "set": { "roles": [], "permissions": [] },
-      "expect": { "authenticated": 200, "permission": 403, "role": 403 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 403,
+        "role": 403
+      }
     },
     {
       "name": "with the time of the original sign-in",
       "set": { "auth_time": 1767225600 },
-      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 200,
+        "role": 200
+      }
     },
     {
       "name": "a time of sign-in that is not a number",
       "set": { "auth_time": "yesterday" },
-      "expect": { "authenticated": 200, "permission": 200, "role": 200 }
+      "expect": {
+        "authenticated": 200,
+        "namedAccount": 200,
+        "permission": 200,
+        "role": 200
+      }
     },
     {
       "name": "an issuer that is not a string",
       "set": { "iss": 1 },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     },
     {
       "name": "an audience holding a number",
       "set": { "aud": ["variamos-platform", 1] },
-      "expect": { "authenticated": 401, "permission": 401, "role": 401 }
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an exp that is a string",
+      "set": { "exp": "9999999999" },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an iat that is a string",
+      "set": { "iat": "1767225600" },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an exp that is a float",
+      "set": { "exp": 9999999999.5 },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an iat that is a float",
+      "set": { "iat": 1767225600.5 },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an exp that is a boolean",
+      "set": { "exp": true },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an iat that is a boolean",
+      "set": { "iat": true },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an exp that is null",
+      "set": { "exp": null },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an iat that is null",
+      "set": { "iat": null },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an exp outside safe integers",
+      "set": { "exp": 90071992547409920 },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
+    },
+    {
+      "name": "an iat outside safe integers",
+      "set": { "iat": 90071992547409920 },
+      "expect": {
+        "authenticated": 401,
+        "namedAccount": 401,
+        "permission": 401,
+        "role": 401
+      }
     }
   ]
 }

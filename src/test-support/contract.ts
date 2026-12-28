@@ -11,9 +11,10 @@ import { initKeyStore } from "../config/SecurityConfig";
 import { hasPermissions } from "../functions/HasPermissions";
 import { hasRoles } from "../functions/HasRole";
 import { isAuthenticated } from "../functions/IsAuthenticated";
+import { isNamedAccount } from "../functions/IsNamedAccount";
 
-export type Guard = "authenticated" | "permission" | "role";
-const GUARDS: Guard[] = ["authenticated", "permission", "role"];
+export type Guard = "authenticated" | "namedAccount" | "permission" | "role";
+const GUARDS: Guard[] = ["authenticated", "namedAccount", "permission", "role"];
 
 type Middleware = (
   request: Request,
@@ -24,6 +25,7 @@ type Middleware = (
 /** The guards the contracts play, with the rights they ask for. */
 const guards: Record<Guard, Middleware> = {
   authenticated: isAuthenticated,
+  namedAccount: isNamedAccount,
   permission: hasPermissions(["projects::query"]),
   role: hasRoles(["Developer"]),
 };
@@ -71,6 +73,7 @@ export const caseHead = (
     name: value.name,
     expect: {
       authenticated: status("authenticated"),
+      namedAccount: status("namedAccount"),
       permission: status("permission"),
       role: status("role"),
     },
@@ -119,11 +122,11 @@ export const answersOf = async (
   const answers = await Promise.all(
     GUARDS.map(async (guard) => answerOf(guards[guard], request())),
   );
-  const [authenticated, permission, role] = answers;
-  if (!(authenticated && permission && role)) {
+  const [authenticated, namedAccount, permission, role] = answers;
+  if (!(authenticated && namedAccount && permission && role)) {
     throw new Error("A guard gave no answer");
   }
-  return { authenticated, permission, role };
+  return { authenticated, namedAccount, permission, role };
 };
 
 /** The status of every guard for the same request. */
@@ -131,6 +134,7 @@ export const statusesOf = async (request: () => Request) => {
   const answers = await answersOf(request);
   return {
     authenticated: answers.authenticated.status,
+    namedAccount: answers.namedAccount.status,
     permission: answers.permission.status,
     role: answers.role.status,
   };
@@ -177,6 +181,7 @@ export const usePlatformKey = async (): Promise<() => void> => {
   );
   vi.stubEnv("VARIAMOS_PUBLIC_KEY_PATH", publicPath);
   vi.stubEnv("VARIAMOS_PRIVATE_KEY_PATH", "");
+  vi.stubEnv("VARIAMOS_PREVIOUS_PUBLIC_KEY_PATH", "");
   vi.spyOn(console, "info").mockImplementation(() => {});
   await initKeyStore();
   return () => {
